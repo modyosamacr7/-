@@ -174,7 +174,7 @@ export function guildIcon(guild, size = 48) {
         const url = `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=128`;
         return `<img class="guild-icon" width="${size}" height="${size}" src="${esc(url)}" alt="">`;
     }
-    return `<span class="guild-icon guild-icon-fallback" style="width:${size}px;height:${size}px">${esc(Array.from(guild.name || '?')[0])}</span>`;
+    return `<span class="guild-icon guild-icon-fallback" style="width:${size}px;height:${size}px">${esc((String(guild.name || '?').normalize('NFKC').match(/[A-Za-z0-9\u0600-\u06FF]/) || ['?'])[0])}</span>`;
 }
 
 export function formatUptime(seconds) {
