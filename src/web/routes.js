@@ -8,7 +8,7 @@ import { getModerationCases } from '../utils/moderation.js';
 import { Routes } from 'discord.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
-import { layout, esc, statCard, badge, notice, formField, textInput, guildIcon, formatUptime, formatDate, icon, hasIcon } from './render.js';
+import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon } from './render.js';
 
 // Permissions the bot's commands actually use (grounded in src/commands):
 // ManageGuild, ManageChannels, ManageRoles, Kick/Ban/ModerateMembers,
@@ -231,9 +231,9 @@ async function settingsPage(req, res) {
         <div class="card">
         <form method="post" action="/dashboard/${guild.id}/settings">
             ${formField({ label: t('settings.prefix'), hint: t('settings.prefixHint'), input: textInput('prefix', config.prefix || '!', 'maxlength="5"') })}
-            ${formField({ label: t('settings.modRole'), hint: t('settings.idHint'), input: textInput('modRole', config.modRole || '', 'inputmode="numeric"') })}
-            ${formField({ label: t('settings.adminRole'), hint: t('settings.idHint'), input: textInput('adminRole', config.adminRole || '', 'inputmode="numeric"') })}
-            ${formField({ label: t('settings.logChannel'), hint: t('settings.idHint'), input: textInput('auditChannel', config.logging?.channels?.audit || '', 'inputmode="numeric"') })}
+            ${formField({ label: t('settings.modRole'), input: roleSelect('modRole', config.modRole || '', guild, t) })}
+            ${formField({ label: t('settings.adminRole'), input: roleSelect('adminRole', config.adminRole || '', guild, t) })}
+            ${formField({ label: t('settings.logChannel'), input: channelSelect('auditChannel', config.logging?.channels?.audit || '', guild, t) })}
             <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
         </form>
         </div>`;
@@ -295,7 +295,7 @@ async function welcomePage(req, res) {
         <div class="card">
         <form id="welcome-form" method="post" action="/dashboard/${guild.id}/welcome">
             ${checkField('enabled', t('welcome.enable'), wc.enabled)}
-            ${formField({ label: t('welcome.channel'), hint: t('settings.idHint'), input: textInput('channelId', wc.channelId || config.welcomeChannel || '', 'inputmode="numeric"') })}
+            ${formField({ label: t('welcome.channel'), input: channelSelect('channelId', wc.channelId || config.welcomeChannel || '', guild, t) })}
             ${formField({ label: t('welcome.embedTitle'), input: textInput('embedTitle', embed.title || '', 'maxlength="256"') })}
             ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="embedBody" rows="5">${esc(embed.description || wc.welcomeMessage || '')}</textarea>` })}
             ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="${esc(colorValue)}">` })}
@@ -305,7 +305,7 @@ async function welcomePage(req, res) {
             ${formField({ label: t('welcome.outsideLabel'), hint: t('welcome.outsideHint'), input: textInput('contentOutside', wc.contentOutside || '', 'maxlength="500"') })}
             ${checkField('welcomePing', t('welcome.pingLabel'), wc.welcomePing)}
             ${checkField('showFields', t('welcome.showFields'), embed.showFields !== false)}
-            ${formField({ label: t('welcome.autoRole'), hint: t('settings.idHint'), input: textInput('autoRole', (wc.roleIds || [])[0] || config.autoRole || '', 'inputmode="numeric"') })}
+            ${formField({ label: t('welcome.autoRole'), input: roleSelect('autoRole', (wc.roleIds || [])[0] || config.autoRole || '', guild, t) })}
             ${checkField('dmOnClose', t('welcome.dmOnClose'), config.dmOnClose)}
             <p class="page-sub" style="font-size:13px">${esc(t('welcome.placeholders'))}</p>
             <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
@@ -556,10 +556,10 @@ async function ticketsPage(req, res) {
         <div class="card">
             <h2 class="card-title">${esc(t('tickets.settings'))}</h2>
             <form method="post" action="/dashboard/${guild.id}/tickets">
-                ${formField({ label: t('tickets.lifecycleChannel'), hint: t('settings.idHint'), input: textInput('lifecycleChannelId', config.ticketLogging?.lifecycleChannelId || '', 'inputmode="numeric"') })}
+                ${formField({ label: t('tickets.lifecycleChannel'), input: channelSelect('lifecycleChannelId', config.ticketLogging?.lifecycleChannelId || '', guild, t) })}
                 ${
                     unlocked
-                        ? formField({ label: t('tickets.transcriptChannel'), hint: t('settings.idHint'), input: textInput('transcriptChannelId', config.ticketLogging?.transcriptChannelId || '', 'inputmode="numeric"') })
+                        ? formField({ label: t('tickets.transcriptChannel'), input: channelSelect('transcriptChannelId', config.ticketLogging?.transcriptChannelId || '', guild, t) })
                         : `<div class="locked">${formField({ label: `${t('tickets.transcriptChannel')} (VIP)`, input: textInput('_locked', '', 'disabled') })}</div>`
                 }
                 <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>

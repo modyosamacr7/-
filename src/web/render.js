@@ -182,3 +182,39 @@ export function formatDate(ts, locale) {
         return new Date(Number(ts)).toISOString();
     }
 }
+
+// Channel / role pickers: dropdowns fed from the bot's cached guild data.
+// Falls back to a plain ID box when the guild is not cached (bot not in it).
+export function channelSelect(name, value, guild, t, { voice = false } = {}) {
+    const channels = guild?.channels?.cache;
+    if (!channels || !channels.size) return textInput(name, value || '', 'inputmode="numeric"');
+    const types = voice ? [2, 13] : [0, 5];
+    const list = [...channels.values()].filter((c) => types.includes(c.type));
+    const cats = new Map();
+    for (const c of list) {
+        const key = c.parentId || '_';
+        if (!cats.has(key)) cats.set(key, []);
+        cats.get(key).push(c);
+    }
+    const opt = (c) => `<option value="${esc(c.id)}" ${String(value) === c.id ? 'selected' : ''}>#${esc(c.name)}</option>`;
+    let html = `<select class="input" name="${esc(name)}"><option value="">${esc(t('common.none'))}</option>`;
+    const known = new Set(list.map((c) => c.id));
+    for (const [key, items] of [...cats.entries()].sort((a, b) => (channels.get(a[0])?.rawPosition ?? -1) - (channels.get(b[0])?.rawPosition ?? -1))) {
+        items.sort((a, b) => a.rawPosition - b.rawPosition);
+        const label = key === '_' ? '' : channels.get(key)?.name || '';
+        html += label ? `<optgroup label="${esc(label)}">${items.map(opt).join('')}</optgroup>` : items.map(opt).join('');
+    }
+    if (value && !known.has(String(value))) html += `<option value="${esc(value)}" selected>${esc(value)}</option>`;
+    return html + '</select>';
+}
+
+export function roleSelect(name, value, guild, t) {
+    const roles = guild?.roles?.cache;
+    if (!roles || !roles.size) return textInput(name, value || '', 'inputmode="numeric"');
+    const list = [...roles.values()].filter((r) => r.id !== guild.id && !r.managed).sort((a, b) => b.position - a.position);
+    const known = new Set(list.map((r) => r.id));
+    let html = `<select class="input" name="${esc(name)}"><option value="">${esc(t('common.none'))}</option>`;
+    html += list.map((r) => `<option value="${esc(r.id)}" ${String(value) === r.id ? 'selected' : ''}>@${esc(r.name)}</option>`).join('');
+    if (value && !known.has(String(value))) html += `<option value="${esc(value)}" selected>${esc(value)}</option>`;
+    return html + '</select>';
+}
