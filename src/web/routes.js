@@ -7,6 +7,7 @@ import { getWelcomeConfig, saveWelcomeConfig } from '../utils/database.js';
 import { getModerationCases } from '../utils/moderation.js';
 import { Routes } from 'discord.js';
 import { getJoinToCreateConfig, saveJoinToCreateConfig } from '../utils/database.js';
+import { getGuildLook, setGuildLook } from '../utils/guildLook.js';
 import { registerAdmin } from './admin.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
@@ -245,11 +246,7 @@ async function overviewPage(req, res) {
 }
 
 export async function getEmbedColor(client, guildId) {
-    try {
-        const v = await client.db.get(`guild:${guildId}:embedcolor`, null);
-        const raw = v && v.value !== undefined ? v.value : v;
-        return /^#[0-9a-fA-F]{6}$/.test(raw?.color || '') ? raw.color : '#3b82f6';
-    } catch { return '#3b82f6'; }
+    return (await getGuildLook(client, guildId)).color || '#3b82f6';
 }
 
 async function settingsPage(req, res) {
@@ -260,6 +257,7 @@ async function settingsPage(req, res) {
     const config = await getGuildConfig(client, guild.id);
     const wc = await getWelcomeConfig(client, guild.id);
     const embedColor = await getEmbedColor(client, guild.id);
+    const botLang = (await getGuildLook(client, guild.id)).lang || 'ar';
     const saved = req.query.saved === '1';
     const content = `
         <h1 class="page-title">${esc(t('settings.title'))}</h1>
@@ -270,6 +268,9 @@ async function settingsPage(req, res) {
             ${formField({ label: t('settings.modRole'), input: roleSelect('modRole', config.modRole || '', guild, t) })}
             ${formField({ label: t('settings.adminRole'), input: roleSelect('adminRole', config.adminRole || '', guild, t) })}
             ${formField({ label: t('settings.logChannel'), input: channelSelect('auditChannel', config.logging?.channels?.audit || '', guild, t) })}
+            <h2 class="card-title" style="margin-top:22px">${esc(t('settings.botLang'))}</h2>
+            <select class="input" name="botLang"><option value="ar" ${botLang === 'ar' ? 'selected' : ''}>العربية</option><option value="en" ${botLang === 'en' ? 'selected' : ''}>English</option></select>
+            <p class="page-sub">${esc(t('settings.botLangHint'))}</p>
             <h2 class="card-title" style="margin-top:22px">${esc(t('settings.embedColor'))}</h2>
             <p class="page-sub">${esc(t('settings.embedColorHint'))}</p>
             <input class="input input-color" type="color" id="defColor" name="embedColor" value="${esc(embedColor)}">
@@ -294,7 +295,7 @@ async function settingsSave(req, res) {
         const b = req.body || {};
         const ids = (v) => [].concat(v || []).map(String).filter((id) => guild.roles?.cache?.has(id));
         const color = /^#[0-9a-fA-F]{6}$/.test(String(b.embedColor || '')) ? String(b.embedColor) : '#3b82f6';
-        await client.db.set(`guild:${guild.id}:embedcolor`, { color });
+        await setGuildLook(client, guild.id, { color, lang: b.botLang === 'en' ? 'en' : 'ar' });
         const wcur = await getWelcomeConfig(client, guild.id);
         await saveWelcomeConfig(client, guild.id, { ...wcur, roleIds: ids(b.userRoles), botRoleIds: ids(b.botRoles) });
         await patchGuildConfig(client, guild.id, {

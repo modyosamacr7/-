@@ -255,5 +255,7 @@
   "settings.botRoles": "Bot roles",
   "settings.botRolesHint": "Roles new bots receive automatically",
   "settings.importantNote": "Important note:",
-  "settings.roleNote": "Make sure the bot's role is higher than the roles it should assign."
+  "settings.roleNote": "Make sure the bot's role is higher than the roles it should assign.",
+  "settings.botLang": "Bot language",
+  "settings.botLangHint": "Applies to the temp-room control panel and messages the bot sends from the dashboard. Other bot commands remain English."
 }

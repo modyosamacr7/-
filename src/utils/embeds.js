@@ -2,6 +2,7 @@
 
 import { EmbedBuilder } from 'discord.js';
 import { getColor, botConfig } from '../config/bot.js';
+import { currentLook } from './guildLook.js';
 
 const EMOJI_REGEX = /[\p{Extended_Pictographic}\uFE0F]/gu;
 const EMBED_FOOTER_SYMBOL = Symbol('titanbotFooterText');
@@ -134,7 +135,8 @@ export function createEmbed({
   }
 
   try {
-    const embedColor = getColor(color) || '#000000';
+    const guildColor = color === 'primary' ? currentLook().color : null;
+    const embedColor = guildColor || getColor(color) || '#000000';
     embed.setColor(embedColor);
   } catch (error) {
     embed.setColor('#000000');

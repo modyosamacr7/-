@@ -7,11 +7,17 @@ import { getJoinToCreateConfig, saveJoinToCreateConfig, formatChannelName } from
 
 const COLOR = 0x3b82f6;
 
-export function buildPanel(owner) {
+const EN = {
+    title: 'Room control', lines: ['Room owner: <@ID>', 'These buttons control this room. Only the room owner can use them.', '', '**Lock / Unlock:** stop or allow people joining.', '**Hide / Show:** hide the room from the channel list or show it.', '**Name / Limit / Bitrate:** rename the room, set max members or audio quality.', '**Allow / Ban / Kick:** pick a member from the list.', '**Transfer / Claim:** hand the room to someone or take it if the owner left.', '**Info:** owner and status.'],
+    labels: { lock: 'Lock', unlock: 'Unlock', hide: 'Hide', show: 'Show', info: 'Info', name: 'Name', limit: 'Limit', bitrate: 'Bitrate', transfer: 'Transfer', claim: 'Claim room', allow: 'Allow user', ban: 'Ban user', kick: 'Kick' },
+};
+
+export function buildPanel(owner, lang = 'ar') {
+    const en = lang === 'en';
     const embed = new EmbedBuilder()
         .setColor(COLOR)
-        .setTitle('التحكم في الروم')
-        .setDescription([
+        .setTitle(en ? EN.title : 'التحكم في الروم')
+        .setDescription(en ? EN.lines.join('\n').replace('ID', owner.id) : [
             `صاحب الروم: <@${owner.id}>`,
             'الأزرار دي بتتحكم في الروم ده. صاحب الروم بس هو اللي يقدر يستخدمها.',
             '',
@@ -25,7 +31,7 @@ export function buildPanel(owner) {
         .setFooter({ text: 'RAZE SYSTEM' });
     const EMO = { lock: '🔒', unlock: '🔓', hide: '👻', show: '👁️', info: 'ℹ️', name: '✏️', limit: '👥', bitrate: '🎚️', transfer: '🔁', claim: '👑', allow: '✅', ban: '⛔', kick: '🥾' };
     const b = (id, label, style = ButtonStyle.Secondary) =>
-        new ButtonBuilder().setCustomId(`troom:${id}`).setLabel(label).setStyle(style).setEmoji(EMO[id]);
+        new ButtonBuilder().setCustomId(`troom:${id}`).setLabel(en ? EN.labels[id] : label).setStyle(style).setEmoji(EMO[id]);
     const rows = [
         [b('lock', 'قفل'), b('unlock', 'فتح'), b('hide', 'إخفاء'), b('show', 'إظهار'), b('info', 'معلومات')],
         [b('name', 'الاسم'), b('limit', 'العدد'), b('bitrate', 'البيتريت'), b('transfer', 'نقل الملكية'), b('claim', 'استلم الروم', ButtonStyle.Primary)],

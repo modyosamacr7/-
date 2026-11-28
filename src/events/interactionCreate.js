@@ -46,9 +46,15 @@ function withTraceContext(context = {}, traceContext = {}) {
   };
 }
 
+import { lookStore, getGuildLook } from '../utils/guildLook.js';
+
 export default {
   name: Events.InteractionCreate,
   async execute(interaction, client) {
+    const look = await getGuildLook(client, interaction.guildId).catch(() => ({}));
+    return lookStore.run(look, () => this.executeInner(interaction, client));
+  },
+  async executeInner(interaction, client) {
     const interactionTraceContext = createInteractionTraceContext(interaction);
     interaction.traceContext = interactionTraceContext;
     interaction.traceId = interactionTraceContext.traceId;

@@ -8,6 +8,7 @@ import {
 } from '../utils/database.js';
 import { sanitizeInput } from '../utils/validation.js';
 import { logger } from '../utils/logger.js';
+import { getGuildLook } from '../utils/guildLook.js';
 import { buildPanel } from '../services/tempRoom.js';
 import { handleMusicVoiceState } from '../services/music/musicVoiceState.js';
 
@@ -218,7 +219,7 @@ userLimit: userLimit === 0 ? undefined : userLimit,
                 await registerTemporaryChannel(client, guild.id, tempChannel.id, member.id, triggerChannel.id);
 
                 if (config.panelEnabled !== false) {
-                    tempChannel.send({ ...buildPanel(member), allowedMentions: { parse: [] } }).catch((e) => logger.debug('Temp room panel failed:', e?.message));
+                    getGuildLook(client, guild.id).then((look) => tempChannel.send({ ...buildPanel(member, look.lang), allowedMentions: { parse: [] } })).catch((e) => logger.debug('Temp room panel failed:', e?.message));
                 }
 
                 if (member.voice?.channel?.id === triggerChannel.id) {
