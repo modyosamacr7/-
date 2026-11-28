@@ -6,6 +6,7 @@ import { getGuildConfig, patchGuildConfig } from '../services/config/guildConfig
 import { getWelcomeConfig, saveWelcomeConfig } from '../utils/database.js';
 import { getModerationCases } from '../utils/moderation.js';
 import { Routes } from 'discord.js';
+import { getJoinToCreateConfig, saveJoinToCreateConfig } from '../utils/database.js';
 import { registerAdmin } from './admin.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
@@ -345,6 +346,55 @@ async function sendPost(req, res) {
         req.app.locals.logger?.warn?.('dashboard send failed', { error: err?.message });
         res.redirect(`${base}?sent=0`);
     }
+}
+
+async function roomsPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const vipStatus = await getVipStatus(client, guild.id);
+    const unlocked = hasVipAccess(req, vipStatus);
+    const cfg = await getJoinToCreateConfig(client, guild.id);
+    const saved = req.query.saved === '1';
+    const voice = [...(guild.channels?.cache?.values() || [])].filter((c) => [2, 13].includes(c.type)).sort((a, b) => a.rawPosition - b.rawPosition);
+    const trig = new Set(cfg.triggerChannels || []);
+    const form = `<form method="post" action="/dashboard/${guild.id}/rooms">
+        ${checkField('enabled', t('rooms.enabled'), !!cfg.enabled)}
+        ${formField({ label: t('rooms.triggers'), input: `<select class="input" name="triggers" multiple size="6">${voice.map((c) => `<option value="${esc(c.id)}" ${trig.has(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` })}
+        ${formField({ label: t('rooms.template'), hint: t('rooms.templateHint'), input: textInput('template', cfg.channelNameTemplate || "{username}'s Room") })}
+        ${formField({ label: t('rooms.limit'), input: textInput('userLimit', String(cfg.userLimit || 0), 'inputmode="numeric"') })}
+        ${formField({ label: t('rooms.bitrate'), input: textInput('bitrate', String(Math.round((cfg.bitrate || 64000) / 1000)), 'inputmode="numeric"') })}
+        ${checkField('panelEnabled', t('rooms.panel'), cfg.panelEnabled !== false)}
+        <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
+    </form>`;
+    const content = `
+        <h1 class="page-title">${esc(t('rooms.title'))}</h1>
+        <p class="page-sub">${esc(t('rooms.sub'))}</p>
+        ${saved ? notice(t('common.saved'), 'good') : ''}
+        <div class="card">${unlocked ? form : notice(t('rooms.vipOnly'), 'warn')}</div>`;
+    res.send(layout(req, { title: t('rooms.title'), content, active: 'rooms', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function roomsSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const vipStatus = await getVipStatus(client, guild.id);
+    if (!hasVipAccess(req, vipStatus)) return res.redirect(`/dashboard/${guild.id}/rooms`);
+    const b = req.body || {};
+    const raw = [].concat(b.triggers || []);
+    const triggers = raw.filter((id) => guild.channels?.cache?.get(String(id))?.type === 2 || guild.channels?.cache?.get(String(id))?.type === 13).map(String);
+    const clampInt = (v, lo, hi, d) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+    await saveJoinToCreateConfig(client, guild.id, {
+        enabled: b.enabled === 'on',
+        triggerChannels: triggers,
+        channelNameTemplate: String(b.template || "{username}'s Room").slice(0, 100),
+        userLimit: clampInt(b.userLimit, 0, 99, 0),
+        bitrate: clampInt(b.bitrate, 8, 384, 64) * 1000,
+        panelEnabled: b.panelEnabled === 'on',
+    });
+    res.redirect(`/dashboard/${guild.id}/rooms?saved=1`);
 }
 
 function checkField(name, label, checked) {
@@ -923,6 +973,8 @@ export function registerRoutes(app) {
     app.post('/dashboard/:guildId/tickets', requireAuth, express.urlencoded({ extended: false }), ticketsSave);
     app.get('/dashboard/:guildId/send', requireAuth, sendPage);
     app.post('/dashboard/:guildId/send', requireAuth, express.urlencoded({ extended: false }), sendPost);
+    app.get('/dashboard/:guildId/rooms', requireAuth, roomsPage);
+    app.post('/dashboard/:guildId/rooms', requireAuth, express.urlencoded({ extended: false }), roomsSave);
     app.get('/dashboard/:guildId/customize', requireAuth, customizePage);
     app.post('/dashboard/:guildId/customize', requireAuth, express.urlencoded({ extended: false }), customizeSave);
     app.get('/dashboard/:guildId/vip', requireAuth, vipPage);

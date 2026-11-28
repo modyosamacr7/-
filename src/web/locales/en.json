@@ -230,5 +230,16 @@
   "landing.step3T": "Set it up",
   "landing.step3D": "Choose channels and roles from dropdowns and save.",
   "landing.ctaBottomT": "Ready to take control?",
-  "landing.ctaBottomD": "Free to use. Open the dashboard and set up your server in minutes."
+  "landing.ctaBottomD": "Free to use. Open the dashboard and set up your server in minutes.",
+  "nav.rooms": "Temp rooms",
+  "rooms.title": "Temporary voice rooms",
+  "rooms.sub": "A member joins a trigger channel and gets a room named after them, with a control panel inside the room.",
+  "rooms.enabled": "Enable feature",
+  "rooms.triggers": "Trigger channels (pick one or more)",
+  "rooms.template": "Name template",
+  "rooms.templateHint": "Use {username} or {display_name}",
+  "rooms.limit": "Default user limit (0 = unlimited)",
+  "rooms.bitrate": "Bitrate in kbps",
+  "rooms.panel": "Post the control panel inside the room",
+  "rooms.vipOnly": "This feature is for VIP servers."
 }

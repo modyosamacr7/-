@@ -8,6 +8,7 @@ import {
 } from '../utils/database.js';
 import { sanitizeInput } from '../utils/validation.js';
 import { logger } from '../utils/logger.js';
+import { buildPanel } from '../services/tempRoom.js';
 import { handleMusicVoiceState } from '../services/music/musicVoiceState.js';
 
 const channelCreationCooldown = new Map();
@@ -205,7 +206,7 @@ userLimit: userLimit === 0 ? undefined : userLimit,
                     permissionOverwrites: [
                         {
                             id: member.id,
-                            allow: ['Connect', 'Speak', 'PrioritySpeaker', 'MoveMembers']
+                            allow: ['Connect', 'Speak', 'ViewChannel', 'PrioritySpeaker', 'MoveMembers']
                         },
                         {
                             id: guild.id,
@@ -215,6 +216,10 @@ userLimit: userLimit === 0 ? undefined : userLimit,
                 });
 
                 await registerTemporaryChannel(client, guild.id, tempChannel.id, member.id, triggerChannel.id);
+
+                if (config.panelEnabled !== false) {
+                    tempChannel.send({ ...buildPanel(member), allowedMentions: { parse: [] } }).catch((e) => logger.debug('Temp room panel failed:', e?.message));
+                }
 
                 if (member.voice?.channel?.id === triggerChannel.id) {
                     await member.voice.setChannel(tempChannel);
@@ -260,6 +265,7 @@ userLimit: userLimit === 0 ? undefined : userLimit,
                 if (!tempChannelInfo) return;
 
                 config.temporaryChannels[channel.id].ownerId = newOwnerId;
+                await channel.permissionOverwrites.edit(newOwnerId, { Connect: true, Speak: true, ViewChannel: true, PrioritySpeaker: true, MoveMembers: true }).catch(() => {});
                 await client.db.set(`guild:${guildId}:jointocreate`, config);
 
                 const newOwner = await channel.guild.members.fetch(newOwnerId);

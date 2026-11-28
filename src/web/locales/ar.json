@@ -230,5 +230,16 @@
   "landing.step3T": "اضبطه",
   "landing.step3D": "اختار القنوات والرتب من قوائم منسدلة واحفظ.",
   "landing.ctaBottomT": "جاهز تتحكم في سيرفرك؟",
-  "landing.ctaBottomD": "مجاني. افتح اللوحة وظبّط سيرفرك في دقايق."
+  "landing.ctaBottomD": "مجاني. افتح اللوحة وظبّط سيرفرك في دقايق.",
+  "nav.rooms": "الرومات المؤقتة",
+  "rooms.title": "الرومات الصوتية المؤقتة",
+  "rooms.sub": "العضو بيدخل روم التريجر فيتعمل له روم باسمه، وفيه لوحة تحكم جوه الروم.",
+  "rooms.enabled": "تفعيل الميزة",
+  "rooms.triggers": "رومات التريجر (اختار واحد أو أكتر)",
+  "rooms.template": "قالب الاسم",
+  "rooms.templateHint": "استخدم {username} أو {display_name}",
+  "rooms.limit": "أقصى عدد افتراضي (0 = مفتوح)",
+  "rooms.bitrate": "جودة الصوت بالـ kbps",
+  "rooms.panel": "إرسال لوحة التحكم جوه الروم",
+  "rooms.vipOnly": "الميزة دي لسيرفرات VIP."
 }
