@@ -306,5 +306,22 @@
   "tickets.publish": "Save and publish panel",
   "tickets.published": "Panel published.",
   "tickets.publishFail": "Could not publish. Add at least one type and check the bot can send messages in that channel.",
-  "tickets.needChannel": "Pick a panel channel first."
+  "tickets.needChannel": "Pick a panel channel first.",
+  "nav.templates": "Templates",
+  "templates.title": "Templates",
+  "templates.sub": "Ready-made server setups with styled channel names. Preview first, nothing changes until you confirm.",
+  "templates.roles": "roles",
+  "templates.categories": "categories",
+  "templates.channels": "channels",
+  "templates.msgNote": "Ready-made message templates (welcome, rules, announcement, tournament, giveaway) are in the Send page.",
+  "templates.msgTitle": "Message templates",
+  "templates.preview": "What will be created",
+  "templates.namesAr": "Arabic names",
+  "templates.namesEn": "English names",
+  "templates.warn": "This creates new roles, categories and channels in your server. Existing ones with the same name are skipped. Nothing is deleted.",
+  "templates.post": "Also post the welcome, rules and other starter messages",
+  "templates.confirm": "I understand, create them",
+  "templates.apply": "Apply template",
+  "templates.done": "Template applied.",
+  "templates.perm": "The bot needs Manage Channels and Manage Roles permissions."
 }

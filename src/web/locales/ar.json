@@ -306,5 +306,22 @@
   "tickets.publish": "حفظ ونشر اللوحة",
   "tickets.published": "تم نشر اللوحة.",
   "tickets.publishFail": "مقدرتش أنشر. ضيف نوع واحد على الأقل وتأكد إن البوت يقدر يكتب في الروم.",
-  "tickets.needChannel": "اختار روم اللوحة الأول."
+  "tickets.needChannel": "اختار روم اللوحة الأول.",
+  "nav.templates": "القوالب",
+  "templates.title": "القوالب",
+  "templates.sub": "تجهيزات سيرفر جاهزة بأسماء رومات شكلها حلو. شوف المعاينة الأول، ومفيش حاجة هتتغير إلا لما تأكد.",
+  "templates.roles": "رتب",
+  "templates.categories": "كاتيجوري",
+  "templates.channels": "روم",
+  "templates.msgNote": "قوالب الرسائل الجاهزة (ترحيب، قوانين، إعلان، بطولة، جيف أواي) موجودة في صفحة الإرسال.",
+  "templates.msgTitle": "قوالب الرسائل",
+  "templates.preview": "اللي هيتعمل",
+  "templates.namesAr": "أسماء عربي",
+  "templates.namesEn": "أسماء إنجليزي",
+  "templates.warn": "ده هيعمل رتب وكاتيجوري ورومات جديدة في سيرفرك. اللي بنفس الاسم هيتخطى، ومفيش حاجة هتتمسح.",
+  "templates.post": "وانشر كمان رسائل الترحيب والقوانين وغيرها",
+  "templates.confirm": "فاهم، اعمل الرومات",
+  "templates.apply": "طبّق القالب",
+  "templates.done": "تم تطبيق القالب.",
+  "templates.perm": "البوت محتاج صلاحيتي إدارة الرومات وإدارة الرتب."
 }

@@ -10,6 +10,7 @@ import { getJoinToCreateConfig, saveJoinToCreateConfig } from '../utils/database
 import { getGuildLook, setGuildLook } from '../utils/guildLook.js';
 import { loadTournaments, saveTournaments, newId, announcement, toCsv, countryLabel } from '../services/tournament.js';
 import { registerAdmin } from './admin.js';
+import { MESSAGE_TEMPLATES, SERVER_TEMPLATES, getServerTemplate, countTemplate, applyServerTemplate } from '../services/templates.js';
 import { loadPanel, savePanel, publishPanel, MAX_TYPES, validEmoji } from '../services/ticketPanel.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
@@ -328,7 +329,12 @@ async function sendPage(req, res) {
         <p class="page-sub">${esc(t('send.sub'))}</p>
         ${msg}
         <div class="card">
-            <form method="post" action="/dashboard/${guild.id}/send">
+            <h2 class="card-title">${esc(t('templates.msgTitle'))}</h2>
+            <div class="tpl-chips">${MESSAGE_TEMPLATES.map((m) => `<button type="button" class="btn btn-sm btn-ghost" data-tpl="${esc(m.id)}">${esc(m[req.locale === 'en' ? 'en' : 'ar'].name)}</button>`).join('')}</div>
+            <script type="application/json" id="tplData">${JSON.stringify(MESSAGE_TEMPLATES.map((m) => ({ id: m.id, color: m.color, t: m[req.locale === 'en' ? 'en' : 'ar'] }))).replace(/</g, '\\u003c')}</script>
+        </div>
+        <div class="card">
+            <form method="post" action="/dashboard/${guild.id}/send" id="sendForm">
                 ${formField({ label: t('send.channel'), input: channelSelect('channelId', '', guild, t) })}
                 ${formField({ label: t('send.text'), input: `<textarea class="input" name="text" rows="4" maxlength="2000"></textarea>` })}
                 <h2 class="card-title" style="margin-top:8px">${esc(t('send.embedSection'))} <span class="muted-inline">${esc(t('common.optional'))}</span></h2>
@@ -338,7 +344,12 @@ async function sendPage(req, res) {
                 ${formField({ label: t('welcome.embedImage'), hint: t('common.optional'), input: textInput('embedImage', '', 'inputmode="url" dir="ltr"') })}
                 <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('send.btn'))}</button></div>
             </form>
-        </div>`;
+        </div>
+        <script>
+        (function(){var d=JSON.parse(document.getElementById('tplData').textContent);document.querySelectorAll('[data-tpl]').forEach(function(b){b.addEventListener('click',function(){
+        var m=d.filter(function(x){return x.id===b.dataset.tpl})[0];if(!m)return;var f=document.getElementById('sendForm');
+        f.elements.embedTitle.value=m.t.title;f.elements.embedBody.value=m.t.body;f.elements.embedColor.value=m.color;f.elements.embedBody.scrollIntoView({block:'center'});});});})();
+        </script>`;
     res.send(layout(req, { title: t('send.title'), content, active: 'send', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
 }
 
@@ -968,6 +979,86 @@ async function ticketsSave(req, res) {
     }
 }
 
+async function templatesPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { guild } = ctx;
+    const t = req.t;
+    const lang = req.locale === 'en' ? 'en' : 'ar';
+    const cards = SERVER_TEMPLATES.map((tp) => {
+        const c = countTemplate(tp);
+        return `<a class="card tpl-card" href="/dashboard/${guild.id}/templates/${esc(tp.id)}" style="border-top:4px solid ${esc(tp.color)}">
+            <h2 class="card-title">${esc(tp[lang].name)}</h2>
+            <p class="page-sub">${esc(tp[lang].desc)}</p>
+            <div class="tpl-stats"><span>${c.roles} ${esc(t('templates.roles'))}</span><span>${c.categories} ${esc(t('templates.categories'))}</span><span>${c.channels} ${esc(t('templates.channels'))}</span></div>
+        </a>`;
+    }).join('');
+    const content = `
+        <h1 class="page-title">${esc(t('templates.title'))}</h1>
+        <p class="page-sub">${esc(t('templates.sub'))}</p>
+        <div class="grid grid-2">${cards}</div>
+        ${notice(t('templates.msgNote'))}`;
+    res.send(layout(req, { title: t('templates.title'), content, active: 'templates', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+function templateTree(tp, lang) {
+    const rn = (n) => (lang === 'ar' ? n.ar : n.en);
+    const roles = tp.roles.map((r) => `<span class="tpl-role" style="border-color:${esc(r.color)};color:${esc(r.color)}">${esc(r[lang])}</span>`).join('');
+    const cats = tp.categories.map((c) => `<div class="tpl-cat"><div class="tpl-cat-name">\u2501\u2501 ${esc(c[lang])} \u2501\u2501${c.staff ? ' <small>(staff)</small>' : ''}</div>
+        ${c.channels.map((ch) => `<div class="tpl-ch">${ch.type === 'v' ? 'V' : '#'} \u30FB${esc(ch[lang])}</div>`).join('')}</div>`).join('');
+    return `<div class="tpl-roles">${roles}</div>${cats}`;
+}
+
+async function templatePreview(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { guild } = ctx;
+    const t = req.t;
+    const tp = getServerTemplate(req.params.tid);
+    if (!tp) return res.redirect(`/dashboard/${guild.id}/templates`);
+    const lang = req.query.names === 'en' ? 'en' : req.query.names === 'ar' ? 'ar' : (req.locale === 'en' ? 'en' : 'ar');
+    const r = req.query.done;
+    const result = r === '1' ? notice(`${t('templates.done')} (${esc(req.query.c || '0')} ${t('templates.channels')}, ${esc(req.query.r || '0')} ${t('templates.roles')})`, 'good') : r === 'perm' ? notice(t('templates.perm'), 'bad') : r === '0' ? notice(t('send.fail'), 'bad') : '';
+    const content = `
+        <h1 class="page-title">${esc(tp[req.locale === 'en' ? 'en' : 'ar'].name)}</h1>
+        <p class="page-sub">${esc(tp[req.locale === 'en' ? 'en' : 'ar'].desc)}</p>
+        ${result}
+        <div class="card">
+            <h2 class="card-title">${esc(t('templates.preview'))}</h2>
+            <div class="tpl-langs"><a class="btn btn-sm ${lang === 'ar' ? 'btn-primary' : 'btn-ghost'}" href="?names=ar">${esc(t('templates.namesAr'))}</a><a class="btn btn-sm ${lang === 'en' ? 'btn-primary' : 'btn-ghost'}" href="?names=en">${esc(t('templates.namesEn'))}</a></div>
+            ${templateTree(tp, lang)}
+        </div>
+        <div class="card">
+            <form method="post" action="/dashboard/${guild.id}/templates/${esc(tp.id)}">
+                <input type="hidden" name="lang" value="${lang}">
+                ${notice(t('templates.warn'), 'warn')}
+                ${checkField('post', t('templates.post'), true)}
+                ${checkField('confirm', t('templates.confirm'), false)}
+                <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('templates.apply'))}</button>
+                <a class="btn btn-ghost" href="/dashboard/${guild.id}/templates">${esc(t('common.back'))}</a></div>
+            </form>
+        </div>`;
+    res.send(layout(req, { title: t('templates.title'), content, active: 'templates', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function templateApply(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { guild } = ctx;
+    const tp = getServerTemplate(req.params.tid);
+    const base = `/dashboard/${guild.id}/templates/${req.params.tid}`;
+    if (!tp) return res.redirect(`/dashboard/${guild.id}/templates`);
+    const lang = req.body?.lang === 'en' ? 'en' : 'ar';
+    if (!req.body?.confirm) return res.redirect(`${base}?names=${lang}`);
+    try {
+        const r = await applyServerTemplate(guild, tp, lang, { post: !!req.body?.post });
+        res.redirect(`${base}?names=${lang}&done=1&c=${r.created.channels}&r=${r.created.roles}`);
+    } catch (err) {
+        req.app.locals.logger?.warn?.('template apply failed', { error: err?.message });
+        res.redirect(`${base}?names=${lang}&done=${err?.code === 'PERM' ? 'perm' : '0'}`);
+    }
+}
+
 async function vipPage(req, res) {
     const ctx = await loadGuildPage(req, res);
     if (!ctx) return;
@@ -1210,6 +1301,9 @@ export function registerRoutes(app) {
     app.get('/dashboard/:guildId/tickets', requireAuth, ticketsPage);
     app.post('/dashboard/:guildId/tickets/panel', requireAuth, express.urlencoded({ extended: false, limit: '2mb' }), ticketsPanelSave);
     app.post('/dashboard/:guildId/tickets', requireAuth, express.urlencoded({ extended: false }), ticketsSave);
+    app.get('/dashboard/:guildId/templates', requireAuth, templatesPage);
+    app.get('/dashboard/:guildId/templates/:tid', requireAuth, templatePreview);
+    app.post('/dashboard/:guildId/templates/:tid', requireAuth, express.urlencoded({ extended: false }), templateApply);
     app.get('/dashboard/:guildId/send', requireAuth, sendPage);
     app.post('/dashboard/:guildId/send', requireAuth, express.urlencoded({ extended: false }), sendPost);
     app.get('/dashboard/:guildId/rooms', requireAuth, roomsPage);

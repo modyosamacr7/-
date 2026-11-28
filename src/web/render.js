@@ -85,6 +85,7 @@ export function layout(req, { title, content, active = '', guild = null, user = 
     ${item('leveling', '/leveling', t('nav.leveling'), 'chart')}
     ${item('economy', '/economy', t('nav.economy'), 'coin')}
     ${item('giveaways', '/giveaways', t('nav.giveaways'), 'cup')}
+    ${item('templates', '/templates', t('nav.templates'), 'tag')}
     ${item('send', '/send', t('nav.send'), 'send')}
     ${item('rooms', '/rooms', t('nav.rooms'), 'mic', true)}
     ${item('tournaments', '/tournaments', t('nav.tournaments'), 'cup')}

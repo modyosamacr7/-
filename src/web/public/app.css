@@ -429,3 +429,13 @@ body.no-scroll { overflow: hidden; }
 .tp-banner { display: block; width: 100%; max-height: 160px; object-fit: cover; border-radius: 10px; margin: 6px 0 10px; }
 .tp-chk { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 40px; }
 .tp-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+
+.tpl-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tpl-card { display: block; text-decoration: none; color: inherit; }
+.tpl-stats { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; opacity: .8; }
+.tpl-langs { display: flex; gap: 8px; margin-bottom: 12px; }
+.tpl-roles { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.tpl-role { border: 1px solid; border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 700; }
+.tpl-cat { margin-bottom: 12px; }
+.tpl-cat-name { font-weight: 800; font-size: 13px; opacity: .85; margin-bottom: 4px; }
+.tpl-ch { padding: 6px 12px; font-size: 14px; }
