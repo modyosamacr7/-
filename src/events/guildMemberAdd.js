@@ -35,7 +35,13 @@ export default {
                     formatData
                 );
 
-                const messageContent = welcomeConfig.welcomePing ? user.toString() : null;
+                // Optional plain-text line outside the embed (e.g. a mention that pings).
+                const outsideLine = welcomeConfig.contentOutside
+                    ? formatWelcomeMessage(welcomeConfig.contentOutside, formatData)
+                    : null;
+                const messageContent = [welcomeConfig.welcomePing ? user.toString() : null, outsideLine]
+                    .filter(Boolean)
+                    .join(' ') || null;
 
                 const embedTitle = formatWelcomeMessage(
                     welcomeConfig.welcomeEmbed?.title || '🎉 Welcome!',
@@ -56,13 +62,24 @@ export default {
                         .setColor(welcomeConfig.welcomeEmbed?.color || getColor('success'))
                         .setTitle(embedTitle)
                         .setDescription(welcomeMessage)
-                        .setThumbnail(user.displayAvatarURL())
-                        .addFields(
-                            { name: 'User', value: `${user.tag} (${user.id})`, inline: true },
-                            { name: 'Member Count', value: guild.memberCount.toString(), inline: true }
-                        )
                         .setTimestamp()
                         .setFooter({ text: embedFooter });
+
+                    // Thumbnail: 'server' = server icon, 'user'/true = member avatar,
+                    // 'none'/false = no thumbnail, or a custom image URL.
+                    const tn = welcomeConfig.welcomeEmbed?.thumbnail;
+                    let thumbnailUrl = user.displayAvatarURL();
+                    if (tn === 'server') thumbnailUrl = guild.iconURL();
+                    else if (tn === 'none' || tn === false) thumbnailUrl = null;
+                    else if (typeof tn === 'string' && tn !== 'user' && /^https?:\/\//.test(tn)) thumbnailUrl = tn;
+                    if (thumbnailUrl) embed.setThumbnail(thumbnailUrl);
+
+                    if (welcomeConfig.welcomeEmbed?.showFields !== false) {
+                        embed.addFields(
+                            { name: 'User', value: `${user.tag} (${user.id})`, inline: true },
+                            { name: 'Member Count', value: guild.memberCount.toString(), inline: true }
+                        );
+                    }
                     
                     if (welcomeConfig.welcomeImage) {
                         embed.setImage(welcomeConfig.welcomeImage);

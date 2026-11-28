@@ -1,0 +1,184 @@
+// render.js — HTML layout helpers for the dashboard (no template engine).
+
+export function esc(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// Inline SVG icons — no emoji-font dependency, identical in every browser.
+const SVG_ICONS = {
+    bolt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+    ticket: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>',
+    chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 4 5-5"/></svg>',
+    coin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v10"/><path d="M15 9.5c-.6-1-1.7-1.5-3-1.5-1.8 0-3 1-3 2.4 0 3.1 6 1.6 6 4.6 0 1.4-1.2 2.4-3 2.4-1.3 0-2.4-.5-3-1.5"/></svg>',
+    gift: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/><path d="M12 8s-1.5-5-4.5-5C5.3 3 4 4.4 4 6c0 1.2 1 2 2 2h6Z"/><path d="M12 8s1.5-5 4.5-5C18.7 3 20 4.4 20 6c0 1.2-1 2-2 2h-6Z"/></svg>',
+    music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+    cart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.6 12.4a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.6L21 7H6"/></svg>',
+    cup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a3 3 0 0 1 0 6h-1"/><path d="M4 8h13v7a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8z"/><path d="M7 2v2"/><path d="M11 2v2"/><path d="M15 2v2"/></svg>',
+    tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/></svg>',
+    tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 12 22 2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
+    logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>',
+};
+
+export function icon(name, size = 26) {
+    const svg = SVG_ICONS[name] || SVG_ICONS.bolt;
+    return `<span class="svg-icon" style="width:${size}px;height:${size}px" aria-hidden="true">${svg}</span>`;
+}
+
+export function hasIcon(name) {
+    return Object.prototype.hasOwnProperty.call(SVG_ICONS, name);
+}
+
+function initials(name) {
+    const words = String(name || '?').trim().split(/\s+/);
+    return words.slice(0, 2).map((w) => [...w][0]).join('').toUpperCase() || '?';
+}
+
+function langUrl(req, target) {
+    const url = new URL(req.originalUrl, 'http://x');
+    url.searchParams.set('lang', target);
+    return url.pathname + url.search;
+}
+
+export function layout(req, { title, content, active = '', guild = null, user = null, isAdminUser = false }) {
+    const t = req.t;
+    const locale = req.locale;
+    const dir = req.dir;
+    const other = locale === 'ar' ? 'en' : 'ar';
+    const brandHref = user ? '/dashboard' : '/';
+
+    const guildTabs = guild
+        ? [
+              ['overview', `/dashboard/${guild.id}`, t('nav.overview')],
+              ['settings', `/dashboard/${guild.id}/settings`, t('nav.settings')],
+              ['welcome', `/dashboard/${guild.id}/welcome`, t('nav.welcome')],
+              ['moderation', `/dashboard/${guild.id}/moderation`, t('nav.moderation')],
+              ['leveling', `/dashboard/${guild.id}/leveling`, t('nav.leveling')],
+              ['economy', `/dashboard/${guild.id}/economy`, t('nav.economy')],
+              ['giveaways', `/dashboard/${guild.id}/giveaways`, t('nav.giveaways')],
+              ['tickets', `/dashboard/${guild.id}/tickets`, t('nav.tickets')],
+              ['customize', `/dashboard/${guild.id}/customize`, t('nav.customize')],
+              ['vip', `/dashboard/${guild.id}/vip`, t('nav.vip')],
+          ]
+        : [];
+
+    const tabsHtml = guildTabs.length
+        ? `<nav class="tabs" aria-label="guild sections">${guildTabs
+              .map(
+                  ([key, href, label]) =>
+                      `<a class="tab ${active === key ? 'tab-active' : ''}" href="${href}">${esc(label)}</a>`,
+              )
+              .join('')}</nav>`
+        : '';
+
+    const userBlock = user
+        ? `<div class="user-chip">
+               <span class="user-avatar">${esc(initials(user.username))}</span>
+               <span class="user-name">${esc(user.username)}</span>
+               <a class="btn btn-ghost btn-sm btn-logout" href="/logout" title="${esc(t('nav.logout'))}"><span class="logout-text">${esc(t('nav.logout'))}</span>${icon('logout', 18)}</a>
+           </div>`
+        : `<a class="btn btn-primary btn-sm" href="/login">${esc(t('nav.login'))}</a>`;
+
+    const adminLink = isAdminUser
+        ? `<a class="tab topbar-admin ${active === 'admin' ? 'tab-active' : ''}" href="/admin">${esc(t('nav.admin'))}</a>`
+        : '';
+
+    const brandLogo = `<img class="brand-mark" src="/static/logo-avatar.webp" alt="raze">`;
+
+    return `<!doctype html>
+<html lang="${locale}" dir="${dir}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1220">
+<title>${esc(title)} — ${esc(t('meta.tagline'))}</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/tabs.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+    <a class="brand" href="${brandHref}">
+        ${brandLogo}
+        <span class="brand-name">${esc(t('meta.siteName'))}</span>
+    </a>
+    <div class="topbar-actions">
+        <a class="btn btn-lang" href="${esc(langUrl(req, other))}" hreflang="${other}">${esc(t('lang.switch'))}</a>
+        ${adminLink}
+        ${userBlock}
+    </div>
+</header>
+${tabsHtml}
+<main class="page">
+${content}
+</main>
+<footer class="footer">${esc(t('landing.footerNote'))}</footer>
+</body>
+</html>`;
+}
+
+export function statCard(label, value, hint = '') {
+    return `<div class="card stat">
+        <div class="stat-value">${esc(value)}</div>
+        <div class="stat-label">${esc(label)}</div>
+        ${hint ? `<div class="stat-hint">${esc(hint)}</div>` : ''}
+    </div>`;
+}
+
+export function badge(text, kind = '') {
+    return `<span class="badge ${kind}">${esc(text)}</span>`;
+}
+
+export function notice(text, kind = 'info') {
+    return `<div class="notice notice-${kind}">${esc(text)}</div>`;
+}
+
+export function formField({ label, hint, input }) {
+    return `<label class="field">
+        <span class="field-label">${esc(label)}</span>
+        ${input}
+        ${hint ? `<span class="field-hint">${esc(hint)}</span>` : ''}
+    </label>`;
+}
+
+export function textInput(name, value = '', attrs = '') {
+    return `<input class="input" type="text" name="${esc(name)}" value="${esc(value)}" ${attrs}>`;
+}
+
+export function guildIcon(guild, size = 48) {
+    if (guild.icon) {
+        const url = `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=128`;
+        return `<img class="guild-icon" width="${size}" height="${size}" src="${esc(url)}" alt="">`;
+    }
+    return `<span class="guild-icon guild-icon-fallback" style="width:${size}px;height:${size}px">${esc((guild.name || '?').slice(0, 1))}</span>`;
+}
+
+export function formatUptime(seconds) {
+    const s = Math.floor(seconds || 0);
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+}
+
+export function formatDate(ts, locale) {
+    if (!ts) return '—';
+    try {
+        return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-GB', {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+        }).format(new Date(Number(ts)));
+    } catch {
+        return new Date(Number(ts)).toISOString();
+    }
+}

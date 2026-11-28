@@ -16,6 +16,7 @@ import { runSafeTask, handleTaskError, ErrorCodes } from './utils/errorHandler.j
 import { initializeMusic } from './services/music/riffySetup.js';
 import { shutdownMusic } from './services/music/playerHandler.js';
 import pkg from '../package.json' with { type: 'json' };
+import { mountDashboard, mountDashboardNotFound } from './web/index.js';
 import { EXPECTED_SCHEMA_VERSION, EXPECTED_SCHEMA_LABEL } from './config/database/schemaVersion.js';
 
 class TitanBot extends Client {
@@ -156,6 +157,10 @@ class TitanBot extends Client {
       next();
     });
 
+    // TitanBot web dashboard (Arabic/English, Discord OAuth2).
+    // Mounted before the health routes so its 404 handler never intercepts them.
+    mountDashboard(app, this, { notFound: false });
+
     app.get('/health', (req, res) => {
       const dbStatus = this.db?.getStatus?.() || { isDegraded: 'unknown' };
       const status = {
@@ -243,6 +248,9 @@ class TitanBot extends Client {
         }
       });
     };
+
+    // Dashboard catch-all 404 comes last so /health, /ready and / stay intact.
+    mountDashboardNotFound(app);
 
     startServer(configuredPort, 0);
   }
