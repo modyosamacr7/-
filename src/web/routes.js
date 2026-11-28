@@ -6,6 +6,7 @@ import { getGuildConfig, patchGuildConfig } from '../services/config/guildConfig
 import { getWelcomeConfig, saveWelcomeConfig } from '../utils/database.js';
 import { getModerationCases } from '../utils/moderation.js';
 import { Routes } from 'discord.js';
+import { registerAdmin } from './admin.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
 import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon } from './render.js';
@@ -927,7 +928,7 @@ export function registerRoutes(app) {
     app.get('/dashboard/:guildId/vip', requireAuth, vipPage);
     app.post('/dashboard/:guildId/vip', requireAuth, express.urlencoded({ extended: false }), vipSave);
 
-    app.get('/admin', requireAdmin, adminPage);
+    registerAdmin(app);
 }
 
 // Catch-all 404 — mount this AFTER the host app's own routes.

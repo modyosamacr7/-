@@ -13,6 +13,11 @@ export default {
   async execute(client) {
     try {
       client.user.setPresence(config.bot.presence);
+      try {
+        const { loadGlobalSettings, applyGlobalSettings } = await import('../web/admin.js');
+        const gs = await loadGlobalSettings(client);
+        if (gs && (gs.activityText || gs.status)) await applyGlobalSettings(client, gs);
+      } catch {}
 
       startupLog(`Ready! Logged in as ${client.user.tag}`);
       startupLog(`Serving ${client.guilds.cache.size} guild(s)`);
