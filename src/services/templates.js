@@ -1,5 +1,6 @@
 // templates.js — ready-made message templates and server setup templates (Arabic + English).
 import { ChannelType, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
+import { EXTRA_TEMPLATES } from './templatesExtra.js';
 
 const LINE = '\u2501'.repeat(12);
 
@@ -129,6 +130,8 @@ export const SERVER_TEMPLATES = [
         ],
     },
 ];
+
+SERVER_TEMPLATES.push(...EXTRA_TEMPLATES);
 
 export const getServerTemplate = (id) => SERVER_TEMPLATES.find((t) => t.id === id);
 
