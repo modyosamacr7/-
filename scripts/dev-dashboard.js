@@ -79,6 +79,7 @@ const client = {
 };
 
 // Seed demo data.
+await db.set('guild:111111111111111111:ticketpanel', { title: 'RAZE SUPPORT', description: 'Pick a type below to open a ticket.', types: [{ label: 'Clan', emoji: '🛡️', description: 'Join the clan', categoryId: '', staffRoleId: 'r1' }, { label: 'Help and support', emoji: '🎧', description: 'Get help from staff' }] });
 await db.set('guild:111111111111111111:config', {
     prefix: '!',
     welcomeChannel: '1175823940172841061',

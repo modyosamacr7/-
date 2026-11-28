@@ -421,3 +421,11 @@ body.no-scroll { overflow: hidden; }
 .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .tbl th, .tbl td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: start; white-space: nowrap; }
 .tbl th { color: var(--muted); font-weight: 800; }
+
+.tp-type { border: 1px solid var(--border, #2a2f3a); border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+.tp-sum { padding: 14px 16px; min-height: 48px; cursor: pointer; font-weight: 600; display: flex; align-items: center; }
+.tp-body { padding: 4px 16px 14px; }
+.tp-two { display: grid; grid-template-columns: 90px 1fr; gap: 10px; }
+.tp-banner { display: block; width: 100%; max-height: 160px; object-fit: cover; border-radius: 10px; margin: 6px 0 10px; }
+.tp-chk { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 40px; }
+.tp-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }

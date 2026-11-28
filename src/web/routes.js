@@ -10,6 +10,7 @@ import { getJoinToCreateConfig, saveJoinToCreateConfig } from '../utils/database
 import { getGuildLook, setGuildLook } from '../utils/guildLook.js';
 import { loadTournaments, saveTournaments, newId, announcement, toCsv, countryLabel } from '../services/tournament.js';
 import { registerAdmin } from './admin.js';
+import { loadPanel, savePanel, publishPanel, MAX_TYPES, validEmoji } from '../services/ticketPanel.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
 import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon } from './render.js';
@@ -816,10 +817,61 @@ async function ticketsPage(req, res) {
     const config = await getGuildConfig(client, guild.id);
     const vipStatus = await getVipStatus(client, guild.id);
     const unlocked = hasVipAccess(req, vipStatus);
-    const saved = req.query.saved === '1';
+    const panel = await loadPanel(client, guild.id);
+    const sv = req.query.saved;
+    const msg = sv === '1' ? notice(t('common.saved'), 'good') : sv === '0' ? notice(t('send.fail'), 'bad') : sv === 'pub' ? notice(t('tickets.published'), 'good') : sv === 'nopub' ? notice(t('tickets.publishFail'), 'bad') : sv === 'nochan' ? notice(t('tickets.needChannel'), 'bad') : '';
+    const types = panel.types || [];
+    const rows = [];
+    for (let i = 0; i < MAX_TYPES; i++) {
+        const ty = types[i] || {};
+        const filled = !!ty.label;
+        if (!filled && i > types.length + 1) continue;
+        rows.push(`<details class="tp-type" ${filled ? '' : (i === types.length ? 'open' : '')}>
+            <summary class="tp-sum">${esc(filled ? `${ty.emoji || ''} ${ty.label}`.trim() : t('tickets.newType'))}</summary>
+            <div class="tp-body">
+                <div class="tp-two">
+                    ${formField({ label: t('tickets.typeEmoji'), input: textInput(`t${i}_emoji`, ty.emoji || '', 'maxlength="64" dir="ltr"') })}
+                    ${formField({ label: t('tickets.typeName'), input: textInput(`t${i}_label`, ty.label || '', 'maxlength="80"') })}
+                </div>
+                ${formField({ label: t('tickets.typeDesc'), input: textInput(`t${i}_desc`, ty.description || '', 'maxlength="100"') })}
+                ${formField({ label: t('tickets.typeCategory'), hint: t('tickets.typeCategoryHint'), input: channelSelect(`t${i}_cat`, ty.categoryId || '', guild, t, { categories: true }) })}
+                ${formField({ label: t('tickets.typeRole'), input: roleSelect(`t${i}_role`, ty.staffRoleId || '', guild, t) })}
+                <p class="muted-inline">${esc(t('tickets.clearHint'))}</p>
+            </div>
+        </details>`);
+    }
+    const bannerNow = panel.bannerData || panel.bannerUrl || '';
     const content = `
         <h1 class="page-title">${esc(t('tickets.title'))}</h1>
-        ${saved ? notice(t('common.saved'), 'good') : ''}
+        <p class="page-sub">${esc(t('tickets.panelSub'))}</p>
+        ${msg}
+        <form method="post" action="/dashboard/${guild.id}/tickets/panel" id="tpForm">
+        <div class="card">
+            <h2 class="card-title">${esc(t('tickets.panelCard'))}</h2>
+            ${formField({ label: t('tickets.panelChannel'), input: channelSelect('channelId', panel.channelId || '', guild, t) })}
+            ${formField({ label: t('welcome.embedTitle'), input: textInput('title', panel.title || '', 'maxlength="256"') })}
+            ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="description" rows="5" maxlength="1500">${esc(panel.description || '')}</textarea>` })}
+            ${formField({ label: t('tickets.placeholder'), input: textInput('placeholder', panel.placeholder || '', 'maxlength="100"') })}
+            ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="color" value="${esc(panel.color || '#3b82f6')}">` })}
+            ${formField({ label: t('tickets.footer'), input: textInput('footer', panel.footer || '', 'maxlength="100"') })}
+            <div class="field"><span class="field-label">${esc(t('tickets.banner'))}</span>
+                ${bannerNow ? `<img class="tp-banner" id="tpPrev" src="${esc(bannerNow)}" alt="">` : `<img class="tp-banner" id="tpPrev" alt="" hidden>`}
+                <input type="file" id="tpFile" accept="image/png,image/jpeg,image/webp" class="input">
+                <input type="hidden" name="bannerData" id="tpData" value="">
+                <input class="input" style="margin-top:8px" name="bannerUrl" dir="ltr" inputmode="url" placeholder="https://" value="${esc(panel.bannerUrl || '')}">
+                <label class="tp-chk"><input type="checkbox" name="bannerClear" value="1"> <span>${esc(t('tickets.bannerClear'))}</span></label>
+                <span class="muted-inline">${esc(t('tickets.bannerHint'))}</span>
+            </div>
+        </div>
+        <div class="card">
+            <h2 class="card-title">${esc(t('tickets.types'))}</h2>
+            ${rows.join('')}
+        </div>
+        <div class="form-actions tp-actions">
+            <button class="btn btn-primary" type="submit" name="act" value="save">${esc(t('common.save'))}</button>
+            <button class="btn" type="submit" name="act" value="publish">${esc(t('tickets.publish'))}</button>
+        </div>
+        </form>
         <div class="card">
             <h2 class="card-title">${esc(t('tickets.settings'))}</h2>
             <form method="post" action="/dashboard/${guild.id}/tickets">
@@ -832,8 +884,66 @@ async function ticketsPage(req, res) {
                 <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
             </form>
         </div>
-        ${unlocked ? '' : notice(t('tickets.vipNote'), 'warn')}`;
+        ${unlocked ? '' : notice(t('tickets.vipNote'), 'warn')}
+        <script>
+        (function(){var f=document.getElementById('tpFile');if(!f)return;f.addEventListener('change',function(){var file=f.files[0];if(!file)return;
+        var img=new Image(),u=URL.createObjectURL(file);img.onload=function(){var w=Math.min(1100,img.width),h=Math.round(img.height*w/img.width);
+        var c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);var d=c.toDataURL('image/jpeg',0.82);
+        document.getElementById('tpData').value=d;var p=document.getElementById('tpPrev');p.src=d;p.hidden=false;};img.src=u;});})();
+        </script>`;
     res.send(layout(req, { title: t('tickets.title'), content, active: 'tickets', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function ticketsPanelSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const b = req.body || {};
+    const base = `/dashboard/${guild.id}/tickets`;
+    try {
+        const old = await loadPanel(client, guild.id);
+        const types = [];
+        for (let i = 0; i < MAX_TYPES; i++) {
+            const label = String(b[`t${i}_label`] || '').trim().slice(0, 80);
+            if (!label) continue;
+            types.push({
+                label,
+                emoji: validEmoji(b[`t${i}_emoji`]),
+                description: String(b[`t${i}_desc`] || '').trim().slice(0, 100),
+                categoryId: /^\d{5,25}$/.test(String(b[`t${i}_cat`] || '')) ? String(b[`t${i}_cat`]) : '',
+                staffRoleId: /^\d{5,25}$/.test(String(b[`t${i}_role`] || '')) ? String(b[`t${i}_role`]) : '',
+            });
+        }
+        const panel = {
+            ...old,
+            types,
+            channelId: /^\d{5,25}$/.test(String(b.channelId || '')) ? String(b.channelId) : '',
+            title: String(b.title || '').slice(0, 256),
+            description: String(b.description || '').slice(0, 1500),
+            placeholder: String(b.placeholder || '').slice(0, 100),
+            footer: String(b.footer || '').slice(0, 100),
+            color: /^#[0-9a-fA-F]{6}$/.test(String(b.color || '')) ? String(b.color) : '#3b82f6',
+        };
+        const url = String(b.bannerUrl || '').trim();
+        if (b.bannerClear) { panel.bannerData = ''; panel.bannerUrl = ''; }
+        else if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(b.bannerData || '')) && b.bannerData.length < 1500000) { panel.bannerData = b.bannerData; panel.bannerUrl = ''; }
+        else panel.bannerUrl = /^https:\/\//i.test(url) ? url.slice(0, 500) : '';
+        await savePanel(client, guild.id, panel);
+        if (b.act === 'publish') {
+            if (!panel.channelId) return res.redirect(`${base}?saved=nochan`);
+            if (!types.length) return res.redirect(`${base}?saved=nopub`);
+            const ch = guild.channels?.cache?.get(panel.channelId);
+            const me = guild.members?.me;
+            if (!ch || (me && !ch.permissionsFor(me)?.has(['ViewChannel', 'SendMessages', 'EmbedLinks']))) return res.redirect(`${base}?saved=nopub`);
+            panel.messageId = await publishPanel(guild, panel);
+            await savePanel(client, guild.id, panel);
+            return res.redirect(`${base}?saved=pub`);
+        }
+        res.redirect(`${base}?saved=1`);
+    } catch (err) {
+        req.app.locals.logger?.warn?.('ticket panel save failed', { error: err?.message });
+        res.redirect(`${base}?saved=${b.act === 'publish' ? 'nopub' : '0'}`);
+    }
 }
 
 async function ticketsSave(req, res) {
@@ -1098,6 +1208,7 @@ export function registerRoutes(app) {
     app.get('/dashboard/:guildId/economy', requireAuth, economyPage);
     app.get('/dashboard/:guildId/giveaways', requireAuth, giveawaysPage);
     app.get('/dashboard/:guildId/tickets', requireAuth, ticketsPage);
+    app.post('/dashboard/:guildId/tickets/panel', requireAuth, express.urlencoded({ extended: false, limit: '2mb' }), ticketsPanelSave);
     app.post('/dashboard/:guildId/tickets', requireAuth, express.urlencoded({ extended: false }), ticketsSave);
     app.get('/dashboard/:guildId/send', requireAuth, sendPage);
     app.post('/dashboard/:guildId/send', requireAuth, express.urlencoded({ extended: false }), sendPost);

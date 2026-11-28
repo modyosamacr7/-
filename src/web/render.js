@@ -204,10 +204,10 @@ export function formatDate(ts, locale) {
 
 // Channel / role pickers: dropdowns fed from the bot's cached guild data.
 // Falls back to a plain ID box when the guild is not cached (bot not in it).
-export function channelSelect(name, value, guild, t, { voice = false, multiple = false } = {}) {
+export function channelSelect(name, value, guild, t, { voice = false, multiple = false, categories = false } = {}) {
     const channels = guild?.channels?.cache;
     if (!channels || !channels.size) return textInput(name, value || '', 'inputmode="numeric"');
-    const types = voice ? [2, 13] : [0, 5];
+    const types = categories ? [4] : voice ? [2, 13] : [0, 5];
     const list = [...channels.values()].filter((c) => types.includes(c.type));
     const cats = new Map();
     for (const c of list) {
@@ -216,7 +216,7 @@ export function channelSelect(name, value, guild, t, { voice = false, multiple =
         cats.get(key).push(c);
     }
     const sel = new Set([].concat(value || []).map(String));
-    const opt = (c) => `<option value="${esc(c.id)}" ${sel.has(c.id) ? 'selected' : ''}>${voice ? '' : '#'}${esc(c.name)}</option>`;
+    const opt = (c) => `<option value="${esc(c.id)}" ${sel.has(c.id) ? 'selected' : ''}>${voice || categories ? '' : '#'}${esc(c.name)}</option>`;
     let html = `<select class="input" data-picker="channel" ${multiple ? 'multiple' : ''} data-ph="${esc(t('common.none'))}" name="${esc(name)}">${multiple ? '' : `<option value="">${esc(t('common.none'))}</option>`}`;
     const known = new Set(list.map((c) => c.id));
     for (const [key, items] of [...cats.entries()].sort((a, b) => (channels.get(a[0])?.rawPosition ?? -1) - (channels.get(b[0])?.rawPosition ?? -1))) {
