@@ -22,6 +22,16 @@ const SVG_ICONS = {
     cup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a3 3 0 0 1 0 6h-1"/><path d="M4 8h13v7a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8z"/><path d="M7 2v2"/><path d="M11 2v2"/><path d="M15 2v2"/></svg>',
     tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/></svg>',
     tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 12 22 2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/></svg>',
+    palette: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a10 10 0 1 1 10-10c0 3-2 4-4 4h-2a2 2 0 0 0-1 3.700c.6.7.3 2.300-3 2.300z"/><circle cx="7.500" cy="11" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="16.500" cy="11" r="1"/></svg>',
+    crown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l4 4 5-7 5 7 4-4-2 12H5z"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+    menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4"/><path d="M3 8h14"/><path d="M17 20l4-4-4-4"/><path d="M21 16H7"/></svg>',
     logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>',
 };
 
@@ -52,31 +62,33 @@ export function layout(req, { title, content, active = '', guild = null, user = 
     const other = locale === 'ar' ? 'en' : 'ar';
     const brandHref = user ? '/dashboard' : '/';
 
-    const guildTabs = guild
-        ? [
-              ['overview', `/dashboard/${guild.id}`, t('nav.overview')],
-              ['settings', `/dashboard/${guild.id}/settings`, t('nav.settings')],
-              ['welcome', `/dashboard/${guild.id}/welcome`, t('nav.welcome')],
-              ['moderation', `/dashboard/${guild.id}/moderation`, t('nav.moderation')],
-              ['leveling', `/dashboard/${guild.id}/leveling`, t('nav.leveling')],
-              ['economy', `/dashboard/${guild.id}/economy`, t('nav.economy')],
-              ['giveaways', `/dashboard/${guild.id}/giveaways`, t('nav.giveaways')],
-              ['tickets', `/dashboard/${guild.id}/tickets`, t('nav.tickets')],
-              ['send', `/dashboard/${guild.id}/send`, t('nav.send')],
-              ['rooms', `/dashboard/${guild.id}/rooms`, t('nav.rooms')],
-              ['customize', `/dashboard/${guild.id}/customize`, t('nav.customize')],
-              ['vip', `/dashboard/${guild.id}/vip`, t('nav.vip')],
-          ]
-        : [];
-
-    const tabsHtml = guildTabs.length
-        ? `<nav class="tabs" aria-label="guild sections">${guildTabs
-              .map(
-                  ([key, href, label]) =>
-                      `<a class="tab ${active === key ? 'tab-active' : ''}" href="${href}">${esc(label)}</a>`,
-              )
-              .join('')}</nav>`
+    const gid = guild ? guild.id : '';
+    const item = (key, path, label, ic, vipBadge = false) =>
+        `<a class="nav-item ${active === key ? 'nav-active' : ''}" href="/dashboard/${gid}${path}">${icon(ic, 20)}<span class="nav-label">${esc(label)}</span>${vipBadge ? '<span class="nav-vip">VIP</span>' : ''}<span class="nav-chev">${icon('chev', 16)}</span></a>`;
+    const tabsHtml = guild
+        ? `<div class="drawer-backdrop" id="drawerBackdrop"></div>
+<aside class="drawer" id="drawer" aria-label="menu">
+    <div class="drawer-head">
+        <a class="switcher" href="/dashboard">${guildIcon(guild, 36)}<span class="switcher-name">${esc(guild.name)}</span>${icon('swap', 18)}</a>
+        <button class="drawer-close" id="drawerClose" type="button" aria-label="close">${icon('close', 20)}</button>
+    </div>
+    <a class="premium-entry ${active === 'vip' ? 'nav-active' : ''}" href="/dashboard/${gid}/vip">${icon('crown', 20)}<span class="nav-label">${esc(t('nav.vip'))}</span><span class="nav-chev">${icon('chev', 16)}</span></a>
+    ${item('overview', '', t('nav.overview'), 'home')}
+    <div class="nav-group">${esc(t('nav.groupMod'))}</div>
+    ${item('settings', '/settings', t('nav.settings'), 'gear')}
+    ${item('moderation', '/moderation', t('nav.moderation'), 'shield')}
+    ${item('tickets', '/tickets', t('nav.tickets'), 'ticket')}
+    <div class="nav-group">${esc(t('nav.groupGeneral'))}</div>
+    ${item('welcome', '/welcome', t('nav.welcome'), 'gift')}
+    ${item('leveling', '/leveling', t('nav.leveling'), 'chart')}
+    ${item('economy', '/economy', t('nav.economy'), 'coin')}
+    ${item('giveaways', '/giveaways', t('nav.giveaways'), 'cup')}
+    ${item('send', '/send', t('nav.send'), 'send')}
+    ${item('rooms', '/rooms', t('nav.rooms'), 'mic', true)}
+    ${item('customize', '/customize', t('nav.customize'), 'palette')}
+</aside>`
         : '';
+    const menuBtn = guild ? `<button class="menu-btn" id="menuBtn" type="button" aria-label="${esc(t('nav.menu'))}">${icon('menu', 22)}</button>` : '';
 
     const userBlock = user
         ? `<div class="user-chip">
@@ -105,9 +117,11 @@ export function layout(req, { title, content, active = '', guild = null, user = 
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/tabs.js" defer></script>
+<script src="/static/picker.js" defer></script>
 </head>
 <body>
 <header class="topbar">
+    ${menuBtn}
     <a class="brand" href="${brandHref}">
         ${brandLogo}
         <span class="brand-name">${esc(t('meta.siteName'))}</span>
@@ -160,7 +174,7 @@ export function guildIcon(guild, size = 48) {
         const url = `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=128`;
         return `<img class="guild-icon" width="${size}" height="${size}" src="${esc(url)}" alt="">`;
     }
-    return `<span class="guild-icon guild-icon-fallback" style="width:${size}px;height:${size}px">${esc((guild.name || '?').slice(0, 1))}</span>`;
+    return `<span class="guild-icon guild-icon-fallback" style="width:${size}px;height:${size}px">${esc(Array.from(guild.name || '?')[0])}</span>`;
 }
 
 export function formatUptime(seconds) {
@@ -187,7 +201,7 @@ export function formatDate(ts, locale) {
 
 // Channel / role pickers: dropdowns fed from the bot's cached guild data.
 // Falls back to a plain ID box when the guild is not cached (bot not in it).
-export function channelSelect(name, value, guild, t, { voice = false } = {}) {
+export function channelSelect(name, value, guild, t, { voice = false, multiple = false } = {}) {
     const channels = guild?.channels?.cache;
     if (!channels || !channels.size) return textInput(name, value || '', 'inputmode="numeric"');
     const types = voice ? [2, 13] : [0, 5];
@@ -198,25 +212,27 @@ export function channelSelect(name, value, guild, t, { voice = false } = {}) {
         if (!cats.has(key)) cats.set(key, []);
         cats.get(key).push(c);
     }
-    const opt = (c) => `<option value="${esc(c.id)}" ${String(value) === c.id ? 'selected' : ''}>#${esc(c.name)}</option>`;
-    let html = `<select class="input" name="${esc(name)}"><option value="">${esc(t('common.none'))}</option>`;
+    const sel = new Set([].concat(value || []).map(String));
+    const opt = (c) => `<option value="${esc(c.id)}" ${sel.has(c.id) ? 'selected' : ''}>${voice ? '' : '#'}${esc(c.name)}</option>`;
+    let html = `<select class="input" data-picker="channel" ${multiple ? 'multiple' : ''} data-ph="${esc(t('common.none'))}" name="${esc(name)}">${multiple ? '' : `<option value="">${esc(t('common.none'))}</option>`}`;
     const known = new Set(list.map((c) => c.id));
     for (const [key, items] of [...cats.entries()].sort((a, b) => (channels.get(a[0])?.rawPosition ?? -1) - (channels.get(b[0])?.rawPosition ?? -1))) {
         items.sort((a, b) => a.rawPosition - b.rawPosition);
         const label = key === '_' ? '' : channels.get(key)?.name || '';
         html += label ? `<optgroup label="${esc(label)}">${items.map(opt).join('')}</optgroup>` : items.map(opt).join('');
     }
-    if (value && !known.has(String(value))) html += `<option value="${esc(value)}" selected>${esc(value)}</option>`;
+    for (const v of sel) if (!known.has(v)) html += `<option value="${esc(v)}" selected>${esc(v)}</option>`;
     return html + '</select>';
 }
 
-export function roleSelect(name, value, guild, t) {
+export function roleSelect(name, value, guild, t, { multiple = false, bots = false } = {}) {
     const roles = guild?.roles?.cache;
     if (!roles || !roles.size) return textInput(name, value || '', 'inputmode="numeric"');
     const list = [...roles.values()].filter((r) => r.id !== guild.id && !r.managed).sort((a, b) => b.position - a.position);
     const known = new Set(list.map((r) => r.id));
-    let html = `<select class="input" name="${esc(name)}"><option value="">${esc(t('common.none'))}</option>`;
-    html += list.map((r) => `<option value="${esc(r.id)}" ${String(value) === r.id ? 'selected' : ''}>@${esc(r.name)}</option>`).join('');
-    if (value && !known.has(String(value))) html += `<option value="${esc(value)}" selected>${esc(value)}</option>`;
+    const sel = new Set([].concat(value || []).map(String));
+    let html = `<select class="input" data-picker="role" ${multiple ? 'multiple' : ''} data-ph="${esc(t('common.none'))}" name="${esc(name)}">${multiple ? '' : `<option value="">${esc(t('common.none'))}</option>`}`;
+    html += list.map((r) => `<option value="${esc(r.id)}" data-color="${r.color ? esc(r.hexColor) : ''}" ${sel.has(r.id) ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+    for (const v of sel) if (!known.has(v)) html += `<option value="${esc(v)}" selected>${esc(v)}</option>`;
     return html + '</select>';
 }

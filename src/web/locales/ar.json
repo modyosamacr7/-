@@ -241,5 +241,19 @@
   "rooms.limit": "أقصى عدد افتراضي (0 = مفتوح)",
   "rooms.bitrate": "جودة الصوت بالـ kbps",
   "rooms.panel": "إرسال لوحة التحكم جوه الروم",
-  "rooms.vipOnly": "الميزة دي لسيرفرات VIP."
+  "rooms.vipOnly": "الميزة دي لسيرفرات VIP.",
+  "nav.groupMod": "إعدادات الإشراف",
+  "nav.groupGeneral": "الإعدادات العامة",
+  "nav.menu": "القائمة",
+  "settings.embedColor": "لون الإيمبد الافتراضي",
+  "settings.embedColorHint": "اللون ده بيتستخدم في رسايل الإيمبد الافتراضية من الداشبورد.",
+  "settings.prevTitle": "عنوان إيمبد تجريبي",
+  "settings.prevDesc": "وصف إيمبد تجريبي",
+  "settings.autoRole": "الرتب التلقائية",
+  "settings.userRoles": "رتب الأعضاء",
+  "settings.userRolesHint": "رتب بتتعطى للأعضاء الجداد تلقائي",
+  "settings.botRoles": "رتب البوتات",
+  "settings.botRolesHint": "رتب بتتعطى للبوتات الجديدة تلقائي",
+  "settings.importantNote": "ملاحظة مهمة:",
+  "settings.roleNote": "تأكد إن رتبة البوت أعلى من الرتب اللي عايز يعطيها."
 }

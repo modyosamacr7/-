@@ -95,28 +95,23 @@ export default {
             }
         }
         
-        if (welcomeConfig?.roleIds && welcomeConfig.roleIds.length > 0) {
-            const delay = welcomeConfig.autoRoleDelay || 0;
-            const singleRoleId = welcomeConfig.roleIds[0];
-            
+        const autoIds = (member.user?.bot ? welcomeConfig?.botRoleIds : welcomeConfig?.roleIds) || [];
+        if (autoIds.length > 0) {
+            const delay = member.user?.bot ? 0 : (welcomeConfig.autoRoleDelay || 0);
+            const assignAll = async () => {
+                for (const id of autoIds) {
+                    const role = guild.roles.cache.get(id);
+                    if (role) await assignRoleSafely(member, role);
+                }
+            };
             if (delay > 0) {
-                const timeout = setTimeout(async () => {
-                    const role = guild.roles.cache.get(singleRoleId);
-                    if (role) {
-                        await assignRoleSafely(member, role);
-                    }
-                }, delay * 1000);
-                if (typeof timeout.unref === 'function') {
-                    timeout.unref();
-                }
+                const timeout = setTimeout(assignAll, delay * 1000);
+                if (typeof timeout.unref === 'function') timeout.unref();
             } else {
-                const role = guild.roles.cache.get(singleRoleId);
-                if (role) {
-                    await assignRoleSafely(member, role);
-                }
+                await assignAll();
             }
         }
-        
+
         if (config?.verification?.enabled || config?.verification?.autoVerify?.enabled) {
             await handleVerification(member, guild, config.verification, member.client);
         }

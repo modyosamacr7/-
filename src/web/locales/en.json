@@ -241,5 +241,19 @@
   "rooms.limit": "Default user limit (0 = unlimited)",
   "rooms.bitrate": "Bitrate in kbps",
   "rooms.panel": "Post the control panel inside the room",
-  "rooms.vipOnly": "This feature is for VIP servers."
+  "rooms.vipOnly": "This feature is for VIP servers.",
+  "nav.groupMod": "Moderation settings",
+  "nav.groupGeneral": "General settings",
+  "nav.menu": "Menu",
+  "settings.embedColor": "Default embed color",
+  "settings.embedColorHint": "Used for default embed messages sent from the dashboard.",
+  "settings.prevTitle": "Example title of an embed",
+  "settings.prevDesc": "Example description of an embed",
+  "settings.autoRole": "Auto Role",
+  "settings.userRoles": "User roles",
+  "settings.userRolesHint": "Roles new members receive automatically",
+  "settings.botRoles": "Bot roles",
+  "settings.botRolesHint": "Roles new bots receive automatically",
+  "settings.importantNote": "Important note:",
+  "settings.roleNote": "Make sure the bot's role is higher than the roles it should assign."
 }

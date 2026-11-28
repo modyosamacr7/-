@@ -23,8 +23,9 @@ export function buildPanel(owner) {
             '**معلومات:** صاحب الروم وحالته.',
         ].join('\n'))
         .setFooter({ text: 'RAZE SYSTEM' });
+    const EMO = { lock: '🔒', unlock: '🔓', hide: '👻', show: '👁️', info: 'ℹ️', name: '✏️', limit: '👥', bitrate: '🎚️', transfer: '🔁', claim: '👑', allow: '✅', ban: '⛔', kick: '🥾' };
     const b = (id, label, style = ButtonStyle.Secondary) =>
-        new ButtonBuilder().setCustomId(`troom:${id}`).setLabel(label).setStyle(style);
+        new ButtonBuilder().setCustomId(`troom:${id}`).setLabel(label).setStyle(style).setEmoji(EMO[id]);
     const rows = [
         [b('lock', 'قفل'), b('unlock', 'فتح'), b('hide', 'إخفاء'), b('show', 'إظهار'), b('info', 'معلومات')],
         [b('name', 'الاسم'), b('limit', 'العدد'), b('bitrate', 'البيتريت'), b('transfer', 'نقل الملكية'), b('claim', 'استلم الروم', ButtonStyle.Primary)],

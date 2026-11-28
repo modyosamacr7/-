@@ -244,12 +244,22 @@ async function overviewPage(req, res) {
     res.send(layout(req, { title: t('overview.title'), content, active: 'overview', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
 }
 
+export async function getEmbedColor(client, guildId) {
+    try {
+        const v = await client.db.get(`guild:${guildId}:embedcolor`, null);
+        const raw = v && v.value !== undefined ? v.value : v;
+        return /^#[0-9a-fA-F]{6}$/.test(raw?.color || '') ? raw.color : '#3b82f6';
+    } catch { return '#3b82f6'; }
+}
+
 async function settingsPage(req, res) {
     const ctx = await loadGuildPage(req, res);
     if (!ctx) return;
     const { client, guild } = ctx;
     const t = req.t;
     const config = await getGuildConfig(client, guild.id);
+    const wc = await getWelcomeConfig(client, guild.id);
+    const embedColor = await getEmbedColor(client, guild.id);
     const saved = req.query.saved === '1';
     const content = `
         <h1 class="page-title">${esc(t('settings.title'))}</h1>
@@ -260,6 +270,15 @@ async function settingsPage(req, res) {
             ${formField({ label: t('settings.modRole'), input: roleSelect('modRole', config.modRole || '', guild, t) })}
             ${formField({ label: t('settings.adminRole'), input: roleSelect('adminRole', config.adminRole || '', guild, t) })}
             ${formField({ label: t('settings.logChannel'), input: channelSelect('auditChannel', config.logging?.channels?.audit || '', guild, t) })}
+            <h2 class="card-title" style="margin-top:22px">${esc(t('settings.embedColor'))}</h2>
+            <p class="page-sub">${esc(t('settings.embedColorHint'))}</p>
+            <input class="input input-color" type="color" id="defColor" name="embedColor" value="${esc(embedColor)}">
+            <div class="embed-preview" id="defPrev" style="--prev:${esc(embedColor)}"><div><div class="ep-title">${esc(t('settings.prevTitle'))}</div><div class="ep-desc">${esc(t('settings.prevDesc'))}</div></div></div>
+            <script>document.getElementById('defColor').addEventListener('input',function(e){document.getElementById('defPrev').style.setProperty('--prev',e.target.value)})</script>
+            <h2 class="card-title" style="margin-top:22px">${esc(t('settings.autoRole'))}</h2>
+            ${formField({ label: t('settings.userRoles'), hint: t('settings.userRolesHint'), input: roleSelect('userRoles', wc.roleIds || [], guild, t, { multiple: true }) })}
+            ${formField({ label: t('settings.botRoles'), hint: t('settings.botRolesHint'), input: roleSelect('botRoles', wc.botRoleIds || [], guild, t, { multiple: true }) })}
+            <div class="note-box"><strong>${esc(t('settings.importantNote'))}</strong> ${esc(t('settings.roleNote'))}</div>
             <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
         </form>
         </div>`;
@@ -272,6 +291,12 @@ async function settingsSave(req, res) {
     const { client, guild } = ctx;
     const { prefix, modRole, adminRole, auditChannel } = req.body || {};
     try {
+        const b = req.body || {};
+        const ids = (v) => [].concat(v || []).map(String).filter((id) => guild.roles?.cache?.has(id));
+        const color = /^#[0-9a-fA-F]{6}$/.test(String(b.embedColor || '')) ? String(b.embedColor) : '#3b82f6';
+        await client.db.set(`guild:${guild.id}:embedcolor`, { color });
+        const wcur = await getWelcomeConfig(client, guild.id);
+        await saveWelcomeConfig(client, guild.id, { ...wcur, roleIds: ids(b.userRoles), botRoleIds: ids(b.botRoles) });
         await patchGuildConfig(client, guild.id, {
             prefix: String(prefix || '!').slice(0, 5),
             modRole: modRole || null,
@@ -290,7 +315,8 @@ async function settingsSave(req, res) {
 async function sendPage(req, res) {
     const ctx = await loadGuildPage(req, res);
     if (!ctx) return;
-    const { guild } = ctx;
+    const { guild, client } = ctx;
+    const sendColor = await getEmbedColor(client, guild.id);
     const t = req.t;
     const status = req.query.sent;
     const msg = status === '1' ? notice(t('send.ok'), 'good') : status === '0' ? notice(t('send.fail'), 'bad') : status === 'perm' ? notice(t('send.noPerm'), 'bad') : '';
@@ -305,7 +331,7 @@ async function sendPage(req, res) {
                 <h2 class="card-title" style="margin-top:8px">${esc(t('send.embedSection'))} <span class="muted-inline">${esc(t('common.optional'))}</span></h2>
                 ${formField({ label: t('welcome.embedTitle'), input: textInput('embedTitle', '', 'maxlength="256"') })}
                 ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="embedBody" rows="4" maxlength="4000"></textarea>` })}
-                ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="#38bdf8">` })}
+                ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="${esc(sendColor)}">` })}
                 ${formField({ label: t('welcome.embedImage'), hint: t('common.optional'), input: textInput('embedImage', '', 'inputmode="url" dir="ltr"') })}
                 <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('send.btn'))}</button></div>
             </form>
@@ -361,7 +387,7 @@ async function roomsPage(req, res) {
     const trig = new Set(cfg.triggerChannels || []);
     const form = `<form method="post" action="/dashboard/${guild.id}/rooms">
         ${checkField('enabled', t('rooms.enabled'), !!cfg.enabled)}
-        ${formField({ label: t('rooms.triggers'), input: `<select class="input" name="triggers" multiple size="6">${voice.map((c) => `<option value="${esc(c.id)}" ${trig.has(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` })}
+        ${formField({ label: t('rooms.triggers'), input: channelSelect('triggers', [...trig], guild, t, { voice: true, multiple: true }) })}
         ${formField({ label: t('rooms.template'), hint: t('rooms.templateHint'), input: textInput('template', cfg.channelNameTemplate || "{username}'s Room") })}
         ${formField({ label: t('rooms.limit'), input: textInput('userLimit', String(cfg.userLimit || 0), 'inputmode="numeric"') })}
         ${formField({ label: t('rooms.bitrate'), input: textInput('bitrate', String(Math.round((cfg.bitrate || 64000) / 1000)), 'inputmode="numeric"') })}
@@ -470,7 +496,6 @@ async function welcomeSave(req, res) {
     const b = req.body || {};
     try {
         const current = await getWelcomeConfig(client, guild.id);
-        const autoRole = String(b.autoRole || '').trim();
         const merged = {
             ...current,
             enabled: b.enabled === 'on',
@@ -479,7 +504,6 @@ async function welcomeSave(req, res) {
             welcomePing: b.welcomePing === 'on',
             contentOutside: String(b.contentOutside || '').slice(0, 500),
             welcomeImage: String(b.embedImage || '').trim() || null,
-            roleIds: autoRole ? [autoRole] : [],
             welcomeEmbed: {
                 ...(current.welcomeEmbed || {}),
                 title: String(b.embedTitle || '').slice(0, 256),
@@ -493,7 +517,6 @@ async function welcomeSave(req, res) {
         await saveWelcomeConfig(client, guild.id, merged);
         await patchGuildConfig(client, guild.id, {
             welcomeChannel: merged.channelId,
-            autoRole: autoRole || null,
             dmOnClose: b.dmOnClose === 'on',
         });
         res.redirect(`/dashboard/${guild.id}/welcome?saved=1`);

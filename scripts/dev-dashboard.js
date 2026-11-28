@@ -44,8 +44,18 @@ function fakeGuild(id, name, memberCount) {
         name,
         icon: null,
         memberCount,
-        channels: { cache: new Map() },
-        roles: { cache: new Map() },
+        channels: { cache: new Map([
+            ['c0', { id: 'c0', name: 'Text', type: 4, rawPosition: 0 }],
+            ['c1', { id: 'c1', name: 'welcome', type: 0, parentId: 'c0', rawPosition: 1 }],
+            ['c2', { id: 'c2', name: 'general', type: 0, parentId: 'c0', rawPosition: 2 }],
+            ['c3', { id: 'c3', name: 'Join to Create', type: 2, rawPosition: 3 }],
+        ]) },
+        roles: { cache: new Map([
+            ['r1', { id: 'r1', name: 'Owner', color: 0xed4245, hexColor: '#ed4245', position: 5, managed: false }],
+            ['r2', { id: 'r2', name: 'Co founder', color: 0xfaa61a, hexColor: '#faa61a', position: 4, managed: false }],
+            ['r3', { id: 'r3', name: 'Bots', color: 0x3498db, hexColor: '#3498db', position: 3, managed: false }],
+            ['r4', { id: 'r4', name: 'Member', color: 0, hexColor: '#000000', position: 1, managed: false }],
+        ]) },
     };
 }
 
