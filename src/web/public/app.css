@@ -417,3 +417,7 @@ body.no-scroll { overflow: hidden; }
 .embed-preview .ep-title { font-weight: 800; }
 .embed-preview .ep-desc { color: var(--muted); font-size: 14px; }
 .note-box { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: rgba(234,179,8,.1); border: 1px solid rgba(234,179,8,.35); color: #fde68a; font-size: 14px; }
+
+.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl th, .tbl td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: start; white-space: nowrap; }
+.tbl th { color: var(--muted); font-weight: 800; }

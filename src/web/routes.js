@@ -8,6 +8,7 @@ import { getModerationCases } from '../utils/moderation.js';
 import { Routes } from 'discord.js';
 import { getJoinToCreateConfig, saveJoinToCreateConfig } from '../utils/database.js';
 import { getGuildLook, setGuildLook } from '../utils/guildLook.js';
+import { loadTournaments, saveTournaments, newId, announcement, toCsv } from '../services/tournament.js';
 import { registerAdmin } from './admin.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
@@ -422,6 +423,109 @@ async function roomsSave(req, res) {
         panelEnabled: b.panelEnabled === 'on',
     });
     res.redirect(`/dashboard/${guild.id}/rooms?saved=1`);
+}
+
+// ---------- tournament registration ----------
+
+async function tournamentsPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const list = await loadTournaments(client, guild.id);
+    const q = req.query || {};
+    const msg = q.ok === '1' ? notice(t('common.saved'), 'good') : q.ok === '0' ? notice(t('tour.failed'), 'warn') : '';
+    const cards = list.map((x) => `<div class="card">
+        <h2 class="card-title">${esc(x.title)} ${x.open ? badge(t('tour.open'), 'badge-vip') : badge(t('tour.closed'), 'badge-free')}</h2>
+        <p class="page-sub">${esc(t('tour.entries'))}: ${x.entries.length}${x.max ? ' / ' + x.max : ''}</p>
+        <div class="form-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <form method="post" action="/dashboard/${guild.id}/tournaments/${esc(x.id)}/toggle"><button class="btn btn-sm" type="submit">${esc(x.open ? t('tour.close') : t('tour.reopen'))}</button></form>
+            <a class="btn btn-sm" href="/dashboard/${guild.id}/tournaments/${esc(x.id)}.csv">${esc(t('tour.csv'))}</a>
+            <form method="post" action="/dashboard/${guild.id}/tournaments/${esc(x.id)}/delete" onsubmit="return confirm('${esc(t('tour.confirmDelete'))}')"><button class="btn btn-sm" type="submit">${esc(t('tour.delete'))}</button></form>
+        </div>
+        ${x.entries.length ? `<div style="overflow-x:auto;margin-top:12px"><table class="tbl"><thead><tr><th>#</th><th>${esc(t('tour.name'))}</th><th>${esc(t('tour.phone'))}</th><th>${esc(t('tour.country'))}</th>${(x.extras || []).map((e) => `<th>${esc(e)}</th>`).join('')}<th>Discord</th></tr></thead><tbody>${x.entries.map((e, i) => `<tr><td>${i + 1}</td><td>${esc(e.name)}</td><td dir="ltr">${esc(e.phone)}</td><td>${esc(e.country)}</td>${(x.extras || []).map((_, k) => `<td>${esc(e.extras?.[k] || '')}</td>`).join('')}<td dir="ltr">${esc(e.tag)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    </div>`).join('');
+    const content = `
+        <h1 class="page-title">${esc(t('tour.title'))}</h1>
+        <p class="page-sub">${esc(t('tour.sub'))}</p>
+        ${msg}
+        <div class="card"><h2 class="card-title">${esc(t('tour.create'))}</h2>
+        <form method="post" action="/dashboard/${guild.id}/tournaments">
+            ${formField({ label: t('tour.ttitle'), input: textInput('title', '', 'maxlength="100" required') })}
+            ${formField({ label: t('tour.desc'), input: `<textarea class="input" name="description" rows="3" maxlength="1500"></textarea>` })}
+            ${formField({ label: t('tour.announceCh'), input: channelSelect('announceChannelId', '', guild, t) })}
+            ${formField({ label: t('tour.entriesCh'), input: channelSelect('entriesChannelId', '', guild, t) })}
+            ${formField({ label: t('tour.max'), hint: t('tour.maxHint'), input: textInput('max', '0', 'inputmode="numeric"') })}
+            ${formField({ label: t('tour.extra1'), input: textInput('extra1', '', 'maxlength="45"') })}
+            ${formField({ label: t('tour.extra2'), input: textInput('extra2', '', 'maxlength="45"') })}
+            <p class="page-sub">${esc(t('tour.privacy'))}</p>
+            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('tour.publish'))}</button></div>
+        </form></div>
+        ${cards}`;
+    res.send(layout(req, { title: t('tour.title'), content, active: 'tournaments', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function tournamentCreate(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `/dashboard/${guild.id}/tournaments`;
+    try {
+        const b = req.body || {};
+        const list = await loadTournaments(client, guild.id);
+        const ann = guild.channels?.cache?.get(String(b.announceChannelId || ''));
+        const ent = guild.channels?.cache?.get(String(b.entriesChannelId || ''));
+        const title = String(b.title || '').trim().slice(0, 100);
+        if (!title || !ann || !ent || ![0, 5].includes(ann.type) || ![0, 5].includes(ent.type) || list.length >= 25) return res.redirect(`${base}?ok=0`);
+        const me = guild.members?.me;
+        for (const c of [ann, ent]) {
+            const p = me ? c.permissionsFor(me) : null;
+            if (p && !(p.has('ViewChannel') && p.has('SendMessages') && p.has('EmbedLinks'))) return res.redirect(`${base}?ok=0`);
+        }
+        const max = Math.max(0, Math.min(100000, parseInt(b.max, 10) || 0));
+        const extras = [b.extra1, b.extra2].map((x) => String(x || '').trim().slice(0, 45)).filter(Boolean);
+        const tour = { id: newId(), title, description: String(b.description || '').slice(0, 1500), entriesChannelId: ent.id, announceChannelId: ann.id, max, extras, open: true, createdAt: Date.now(), entries: [] };
+        const look = await getGuildLook(client, guild.id);
+        const msg = await ann.send(announcement(tour, look.lang));
+        tour.messageId = msg.id;
+        list.push(tour);
+        await saveTournaments(client, guild.id, list);
+        res.redirect(`${base}?ok=1`);
+    } catch (e) {
+        req.app.locals.logger?.warn?.('tournament create failed', { error: e?.message });
+        res.redirect(`${base}?ok=0`);
+    }
+}
+
+async function tournamentAction(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `/dashboard/${guild.id}/tournaments`;
+    const list = await loadTournaments(client, guild.id);
+    const i = list.findIndex((x) => x.id === req.params.tid);
+    if (i < 0) return res.redirect(`${base}?ok=0`);
+    if (req.params.action === 'toggle') list[i].open = !list[i].open;
+    else if (req.params.action === 'delete') {
+        const x = list[i];
+        try { const ch = guild.channels.cache.get(x.announceChannelId); const m = await ch?.messages.fetch(x.messageId); await m?.delete(); } catch { /* ignore */ }
+        list.splice(i, 1);
+    } else return res.redirect(`${base}?ok=0`);
+    await saveTournaments(client, guild.id, list);
+    res.redirect(`${base}?ok=1`);
+}
+
+async function tournamentCsv(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const list = await loadTournaments(client, guild.id);
+    const x = list.find((y) => y.id === req.params.tid);
+    if (!x) return res.status(404).send('Not found');
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="entries-${x.id}.csv"`);
+    res.set('Cache-Control', 'no-store');
+    res.send(toCsv(x));
 }
 
 function checkField(name, label, checked) {
@@ -999,6 +1103,10 @@ export function registerRoutes(app) {
     app.post('/dashboard/:guildId/send', requireAuth, express.urlencoded({ extended: false }), sendPost);
     app.get('/dashboard/:guildId/rooms', requireAuth, roomsPage);
     app.post('/dashboard/:guildId/rooms', requireAuth, express.urlencoded({ extended: false }), roomsSave);
+    app.get('/dashboard/:guildId/tournaments', requireAuth, tournamentsPage);
+    app.post('/dashboard/:guildId/tournaments', requireAuth, express.urlencoded({ extended: false }), tournamentCreate);
+    app.get('/dashboard/:guildId/tournaments/:tid.csv', requireAuth, tournamentCsv);
+    app.post('/dashboard/:guildId/tournaments/:tid/:action', requireAuth, tournamentAction);
     app.get('/dashboard/:guildId/customize', requireAuth, customizePage);
     app.post('/dashboard/:guildId/customize', requireAuth, express.urlencoded({ extended: false }), customizeSave);
     app.get('/dashboard/:guildId/vip', requireAuth, vipPage);
