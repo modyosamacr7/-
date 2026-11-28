@@ -18,7 +18,7 @@ export function mountDashboard(app, client, { notFound = true } = {}) {
     app.use(i18nMiddleware);
     app.use(attachSession);
 
-    app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+    app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '5m', etag: true }));
 
     registerAuthRoutes(app, client);
     registerRoutes(app);

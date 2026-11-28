@@ -486,7 +486,7 @@ async function welcomePage(req, res) {
                  data-today="${esc(t('welcome.previewToday'))}"></div>
         </div>
         </div>
-        <script src="/static/welcome.js"></script>`;
+        <script src="/static/welcome.js?v=${Date.now().toString(36)}"></script>`;
     res.send(layout(req, { title: t('welcome.title'), content, active: 'welcome', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
 }
 

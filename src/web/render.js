@@ -55,6 +55,8 @@ function langUrl(req, target) {
     return url.pathname + url.search;
 }
 
+const ASSET_V = Date.now().toString(36);
+
 export function layout(req, { title, content, active = '', guild = null, user = null, isAdminUser = false }) {
     const t = req.t;
     const locale = req.locale;
@@ -115,9 +117,9 @@ export function layout(req, { title, content, active = '', guild = null, user = 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/app.css">
-<script src="/static/tabs.js" defer></script>
-<script src="/static/picker.js" defer></script>
+<link rel="stylesheet" href="/static/app.css?v=${ASSET_V}">
+<script src="/static/tabs.js?v=${ASSET_V}" defer></script>
+<script src="/static/picker.js?v=${ASSET_V}" defer></script>
 </head>
 <body>
 <header class="topbar">
