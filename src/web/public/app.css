@@ -354,3 +354,21 @@ select.input optgroup { font-weight: 700; color: var(--muted); }
 .card { transition: transform .15s, border-color .15s; }
 a.card:hover, .stat-card:hover { transform: translateY(-2px); border-color: var(--accent-2); }
 .btn-primary { box-shadow: 0 6px 18px rgba(61,220,151,.18); }
+
+/* ---------- landing (inspired by modern bot sites) ---------- */
+.hero-xl { padding-block: 56px 36px; }
+.hero-xl h1 { font-size: clamp(30px, 7vw, 52px); line-height: 1.2; background: linear-gradient(135deg, #fff 30%, var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.btn-lg { min-height: 52px; padding-inline: 28px; font-size: 17px; }
+.landing-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin: 8px 0 32px; }
+@media (min-width: 720px) { .landing-stats { grid-template-columns: repeat(4, 1fr); } }
+.landing-stat { text-align: center; padding: 18px 10px; border-radius: var(--radius); background: linear-gradient(180deg, var(--card-2), var(--card)); border: 1px solid var(--border); }
+.landing-stat-v { font-size: 28px; font-weight: 800; color: var(--accent); }
+.landing-stat-l { color: var(--muted); font-size: 14px; }
+.section-title { text-align: center; font-size: 26px; margin: 8px 0 16px; }
+.step-card { text-align: center; }
+.step-num { width: 44px; height: 44px; margin: 0 auto 10px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 20px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #06101f; }
+.vip-banner { margin-top: 14px; text-align: center; border-color: rgba(245, 185, 66, .45); background: linear-gradient(180deg, rgba(245,185,66,.08), var(--card)); }
+.cta-bottom { margin: 36px 0 12px; padding: 36px 16px; text-align: center; border-radius: 24px; border: 1px solid var(--border); background: radial-gradient(600px 240px at 50% 0, rgba(56,189,248,.18), transparent 70%), var(--card); }
+.cta-bottom h2 { margin: 0 0 6px; font-size: 26px; }
+.cta-bottom p { color: var(--muted); margin: 0 0 18px; }
+.muted-inline { color: var(--muted); font-size: 13px; font-weight: 400; }

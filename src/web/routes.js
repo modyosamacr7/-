@@ -110,26 +110,50 @@ function landingPage(req, res) {
         ['gift', t('landing.featGiveawaysT'), t('landing.featGiveawaysD')],
         ['music', t('landing.featMusicT'), t('landing.featMusicD')],
     ];
+    const bot = req.app.locals.botClient;
+    const nGuilds = bot?.guilds?.cache?.size ?? 0;
+    const nMembers = bot?.guilds?.cache ? [...bot.guilds.cache.values()].reduce((n, g) => n + (g.memberCount || 0), 0) : 0;
+    const nCmds = bot?.commands?.size || 99;
+    const stat = (v, l) => `<div class="landing-stat"><div class="landing-stat-v">${esc(v)}</div><div class="landing-stat-l">${esc(l)}</div></div>`;
+    const steps = [
+        ['1', t('landing.step1T'), t('landing.step1D')],
+        ['2', t('landing.step2T'), t('landing.step2D')],
+        ['3', t('landing.step3T'), t('landing.step3D')],
+    ];
+    const ctaHref = req.user ? '/dashboard' : '/login';
     const content = `
-    <section class="hero">
+    <section class="hero hero-xl">
         <img class="hero-logo" src="/static/logo-full.webp" alt="raze • system">
         <h1>${esc(t('landing.heroTitle'))}</h1>
         <p>${esc(t('landing.heroSubtitle'))}</p>
         <div class="hero-actions">
-            <a class="btn btn-primary" href="${req.user ? '/dashboard' : '/login'}">${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</a>
-            <a class="btn" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}</a>
+            <a class="btn btn-primary btn-lg" href="${ctaHref}">${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</a>
+            <a class="btn btn-lg" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}</a>
         </div>
     </section>
+    <section class="landing-stats">
+        ${stat(nGuilds, t('landing.statServers'))}${stat(nMembers.toLocaleString('en'), t('landing.statMembers'))}${stat(nCmds + '+', t('landing.statCommands'))}${stat(formatUptime(process.uptime()), t('landing.statUptime'))}
+    </section>
+    <h2 class="section-title">${esc(t('landing.stepsTitle'))}</h2>
     <section class="grid grid-3">
+        ${steps.map(([n, title, body]) => `<div class="card step-card"><div class="step-num">${n}</div><h3>${esc(title)}</h3><p>${esc(body)}</p></div>`).join('')}
+    </section>
+    <section class="grid grid-3" style="margin-top:14px">
         ${feats
             .map(
                 ([iconName, title, body]) => `<div class="card feat-card"><div class="feat-icon">${icon(iconName, 30)}</div><h3>${esc(title)}</h3><p>${esc(body)}</p></div>`,
             )
             .join('')}
     </section>
-    <section class="card" style="margin-top:14px; text-align:center">
+    <section class="card vip-banner">
         <h2 class="card-title">${esc(t('landing.vipTeaserT'))}</h2>
         <p class="page-sub">${esc(t('landing.vipTeaserD'))}</p>
+        <a class="btn" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}</a>
+    </section>
+    <section class="cta-bottom">
+        <h2>${esc(t('landing.ctaBottomT'))}</h2>
+        <p>${esc(t('landing.ctaBottomD'))}</p>
+        <a class="btn btn-primary btn-lg" href="${ctaHref}">${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</a>
     </section>`;
     res.send(layout(req, { title: t('meta.tagline'), content, user: req.user, isAdminUser: isAdmin(req.user) }));
 }
@@ -255,6 +279,70 @@ async function settingsSave(req, res) {
         res.redirect(`/dashboard/${guild.id}/settings?saved=1`);
     } catch {
         res.redirect(`/dashboard/${guild.id}/settings?saved=0`);
+    }
+}
+
+
+// ---------- send a message / embed to a chosen channel ----------
+
+async function sendPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { guild } = ctx;
+    const t = req.t;
+    const status = req.query.sent;
+    const msg = status === '1' ? notice(t('send.ok'), 'good') : status === '0' ? notice(t('send.fail'), 'bad') : status === 'perm' ? notice(t('send.noPerm'), 'bad') : '';
+    const content = `
+        <h1 class="page-title">${esc(t('send.title'))}</h1>
+        <p class="page-sub">${esc(t('send.sub'))}</p>
+        ${msg}
+        <div class="card">
+            <form method="post" action="/dashboard/${guild.id}/send">
+                ${formField({ label: t('send.channel'), input: channelSelect('channelId', '', guild, t) })}
+                ${formField({ label: t('send.text'), input: `<textarea class="input" name="text" rows="4" maxlength="2000"></textarea>` })}
+                <h2 class="card-title" style="margin-top:8px">${esc(t('send.embedSection'))} <span class="muted-inline">${esc(t('common.optional'))}</span></h2>
+                ${formField({ label: t('welcome.embedTitle'), input: textInput('embedTitle', '', 'maxlength="256"') })}
+                ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="embedBody" rows="4" maxlength="4000"></textarea>` })}
+                ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="#38bdf8">` })}
+                ${formField({ label: t('welcome.embedImage'), hint: t('common.optional'), input: textInput('embedImage', '', 'inputmode="url" dir="ltr"') })}
+                <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('send.btn'))}</button></div>
+            </form>
+        </div>`;
+    res.send(layout(req, { title: t('send.title'), content, active: 'send', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function sendPost(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const b = req.body || {};
+    const base = `/dashboard/${guild.id}/send`;
+    try {
+        const channel = guild.channels?.cache?.get(String(b.channelId || ''));
+        if (!channel || ![0, 5].includes(channel.type)) return res.redirect(`${base}?sent=0`);
+        const me = guild.members?.me;
+        const perms = me ? channel.permissionsFor(me) : null;
+        if (perms && !(perms.has('ViewChannel') && perms.has('SendMessages'))) return res.redirect(`${base}?sent=perm`);
+        const text = String(b.text || '').slice(0, 2000);
+        const title = String(b.embedTitle || '').slice(0, 256);
+        const body = String(b.embedBody || '').slice(0, 4000);
+        const image = String(b.embedImage || '').trim();
+        const payload = { allowedMentions: { parse: [] } };
+        if (text) payload.content = text;
+        if (title || body || image) {
+            const embed = {};
+            if (title) embed.title = title;
+            if (body) embed.description = body;
+            if (/^#[0-9a-fA-F]{6}$/.test(String(b.embedColor || ''))) embed.color = parseInt(String(b.embedColor).slice(1), 16);
+            if (/^https:\/\//i.test(image)) embed.image = { url: image };
+            payload.embeds = [embed];
+        }
+        if (!payload.content && !payload.embeds) return res.redirect(`${base}?sent=0`);
+        await channel.send(payload);
+        res.redirect(`${base}?sent=1`);
+    } catch (err) {
+        req.app.locals.logger?.warn?.('dashboard send failed', { error: err?.message });
+        res.redirect(`${base}?sent=0`);
     }
 }
 
@@ -832,6 +920,8 @@ export function registerRoutes(app) {
     app.get('/dashboard/:guildId/giveaways', requireAuth, giveawaysPage);
     app.get('/dashboard/:guildId/tickets', requireAuth, ticketsPage);
     app.post('/dashboard/:guildId/tickets', requireAuth, express.urlencoded({ extended: false }), ticketsSave);
+    app.get('/dashboard/:guildId/send', requireAuth, sendPage);
+    app.post('/dashboard/:guildId/send', requireAuth, express.urlencoded({ extended: false }), sendPost);
     app.get('/dashboard/:guildId/customize', requireAuth, customizePage);
     app.post('/dashboard/:guildId/customize', requireAuth, express.urlencoded({ extended: false }), customizeSave);
     app.get('/dashboard/:guildId/vip', requireAuth, vipPage);

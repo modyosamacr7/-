@@ -62,6 +62,7 @@ export function layout(req, { title, content, active = '', guild = null, user = 
               ['economy', `/dashboard/${guild.id}/economy`, t('nav.economy')],
               ['giveaways', `/dashboard/${guild.id}/giveaways`, t('nav.giveaways')],
               ['tickets', `/dashboard/${guild.id}/tickets`, t('nav.tickets')],
+              ['send', `/dashboard/${guild.id}/send`, t('nav.send')],
               ['customize', `/dashboard/${guild.id}/customize`, t('nav.customize')],
               ['vip', `/dashboard/${guild.id}/vip`, t('nav.vip')],
           ]
