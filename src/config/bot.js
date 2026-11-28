@@ -24,7 +24,10 @@ export const botConfig = {
     activities: [
       {
         name: "Custom Status", // required by Discord API, not shown in the client
-        state: "stalking",     // this is what people actually see
+        // Shows the styled name plus the dashboard link once DASHBOARD_BASE_URL is set.
+        state: process.env.DASHBOARD_BASE_URL
+          ? `𝐑𝐀𝐙𝐄・𝐒𝐘𝐒𝐓𝐄𝐌 • Dashboard: ${process.env.DASHBOARD_BASE_URL}`
+          : "𝐑𝐀𝐙𝐄・𝐒𝐘𝐒𝐓𝐄𝐌",
         type: 4,               // Custom
       },
     ],
