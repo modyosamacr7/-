@@ -8,7 +8,7 @@ import { getModerationCases } from '../utils/moderation.js';
 import { Routes } from 'discord.js';
 import { getJoinToCreateConfig, saveJoinToCreateConfig } from '../utils/database.js';
 import { getGuildLook, setGuildLook } from '../utils/guildLook.js';
-import { loadTournaments, saveTournaments, newId, announcement, toCsv } from '../services/tournament.js';
+import { loadTournaments, saveTournaments, newId, announcement, toCsv, countryLabel } from '../services/tournament.js';
 import { registerAdmin } from './admin.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
@@ -443,7 +443,7 @@ async function tournamentsPage(req, res) {
             <a class="btn btn-sm" href="/dashboard/${guild.id}/tournaments/${esc(x.id)}.csv">${esc(t('tour.csv'))}</a>
             <form method="post" action="/dashboard/${guild.id}/tournaments/${esc(x.id)}/delete" onsubmit="return confirm('${esc(t('tour.confirmDelete'))}')"><button class="btn btn-sm" type="submit">${esc(t('tour.delete'))}</button></form>
         </div>
-        ${x.entries.length ? `<div style="overflow-x:auto;margin-top:12px"><table class="tbl"><thead><tr><th>#</th><th>${esc(t('tour.name'))}</th><th>${esc(t('tour.phone'))}</th><th>${esc(t('tour.country'))}</th>${(x.extras || []).map((e) => `<th>${esc(e)}</th>`).join('')}<th>Discord</th></tr></thead><tbody>${x.entries.map((e, i) => `<tr><td>${i + 1}</td><td>${esc(e.name)}</td><td dir="ltr">${esc(e.phone)}</td><td>${esc(e.country)}</td>${(x.extras || []).map((_, k) => `<td>${esc(e.extras?.[k] || '')}</td>`).join('')}<td dir="ltr">${esc(e.tag)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+        ${x.entries.length ? `<div style="overflow-x:auto;margin-top:12px"><table class="tbl"><thead><tr><th>#</th><th>UID</th><th>${esc(t('tour.country'))}</th>${(x.extras || []).map((e) => `<th>${esc(e)}</th>`).join('')}<th>Discord</th><th>${esc(t('tour.shot'))}</th></tr></thead><tbody>${x.entries.map((e, i) => `<tr><td>${i + 1}</td><td dir="ltr">${esc(e.uid)}</td><td>${esc(countryLabel(e.country, req.locale))}</td>${(x.extras || []).map((_, k) => `<td>${esc(e.extras?.[k] || '')}</td>`).join('')}<td dir="ltr">${esc(e.tag)}</td><td>${e.image ? `<a href="${esc(e.image)}" target="_blank" rel="noopener">${esc(t('tour.view'))}</a>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
     </div>`).join('');
     const content = `
         <h1 class="page-title">${esc(t('tour.title'))}</h1>

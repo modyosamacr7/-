@@ -270,7 +270,7 @@
   "tour.maxHint": "0 = no limit",
   "tour.extra1": "Extra field 1 (optional)",
   "tour.extra2": "Extra field 2 (optional)",
-  "tour.privacy": "Name, phone and country are sent only to the channel you pick and stored for you in the dashboard.",
+  "tour.privacy": "UID, country and screenshot are sent only to the channel you pick and stored for you in the dashboard.",
   "tour.publish": "Publish tournament",
   "tour.open": "Open",
   "tour.closed": "Closed",
@@ -283,5 +283,7 @@
   "tour.name": "Name",
   "tour.phone": "Phone",
   "tour.country": "Country",
-  "tour.failed": "Could not do that. Check the channels and bot permissions."
+  "tour.failed": "Could not do that. Check the channels and bot permissions.",
+  "tour.shot": "Screenshot",
+  "tour.view": "View"
 }

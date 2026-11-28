@@ -2,17 +2,28 @@
 // entries forwarded to a chosen channel. Minimal data: name, phone, country, extras, Discord id.
 import {
     ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalBuilder,
-    TextInputBuilder, TextInputStyle, MessageFlags,
+    TextInputBuilder, TextInputStyle, MessageFlags, LabelBuilder, StringSelectMenuBuilder, FileUploadBuilder, AttachmentBuilder,
 } from 'discord.js';
 import { getGuildLook } from '../utils/guildLook.js';
 
 const key = (guildId) => `guild:${guildId}:tournaments`;
 const MAX_TOURNAMENTS = 25;
 
+const COUNTRIES = [
+    ['eg', 'مصر', 'Egypt'], ['sa', 'السعودية', 'Saudi Arabia'], ['ae', 'الإمارات', 'UAE'], ['kw', 'الكويت', 'Kuwait'],
+    ['qa', 'قطر', 'Qatar'], ['bh', 'البحرين', 'Bahrain'], ['om', 'عمان', 'Oman'], ['ye', 'اليمن', 'Yemen'],
+    ['iq', 'العراق', 'Iraq'], ['sy', 'سوريا', 'Syria'], ['lb', 'لبنان', 'Lebanon'], ['jo', 'الأردن', 'Jordan'],
+    ['ps', 'فلسطين', 'Palestine'], ['sd', 'السودان', 'Sudan'], ['ly', 'ليبيا', 'Libya'], ['tn', 'تونس', 'Tunisia'],
+    ['dz', 'الجزائر', 'Algeria'], ['ma', 'المغرب', 'Morocco'], ['mr', 'موريتانيا', 'Mauritania'], ['so', 'الصومال', 'Somalia'],
+    ['dj', 'جيبوتي', 'Djibouti'], ['km', 'جزر القمر', 'Comoros'],
+];
 const T = {
-    ar: { name: 'الاسم', phone: 'رقم الهاتف', country: 'الدولة', register: 'سجّل الآن', closed: 'التسجيل مقفول.', full: 'العدد اكتمل.', dup: 'انت مسجل قبل كده.', ok: 'تم تسجيلك. بالتوفيق!', bad: 'رقم الهاتف مش صحيح.', gone: 'البطولة دي مش متاحة.', modal: 'تسجيل في البطولة', entry: 'تسجيل جديد', user: 'حساب ديسكورد', count: 'الرقم', entries: 'المسجلين', max: 'الحد الأقصى' },
-    en: { name: 'Name', phone: 'Phone number', country: 'Country', register: 'Register now', closed: 'Registration is closed.', full: 'Registration is full.', dup: 'You are already registered.', ok: 'You are registered. Good luck!', bad: 'That phone number is not valid.', gone: 'This tournament is not available.', modal: 'Tournament registration', entry: 'New registration', user: 'Discord account', count: 'No.', entries: 'Entries', max: 'Max entries' },
+    ar: { uid: 'معرف اللاعب / UID', country: 'الدولة', pick: 'اختار دولتك', shot: 'صورة حساب اللعبة', register: 'سجّل الآن', closed: 'التسجيل مقفول.', full: 'العدد اكتمل.', dup: 'انت مسجل قبل كده.', ok: 'تم تسجيلك. بالتوفيق!', badImg: 'لازم ترفع صورة (PNG أو JPG أو WEBP) أقل من 8 ميجا.', gone: 'البطولة دي مش متاحة.', modal: 'تسجيل في البطولة', entry: 'تسجيل جديد', user: 'حساب ديسكورد', max: 'الحد الأقصى' },
+    en: { uid: 'Player ID / UID', country: 'Country', pick: 'Pick your country', shot: 'Game account screenshot', register: 'Register now', closed: 'Registration is closed.', full: 'Registration is full.', dup: 'You are already registered.', ok: 'You are registered. Good luck!', badImg: 'Upload an image (PNG, JPG or WEBP) under 8 MB.', gone: 'This tournament is not available.', modal: 'Tournament registration', entry: 'New registration', user: 'Discord account', max: 'Max entries' },
 };
+const countryName = (code, lang) => { const c = COUNTRIES.find((x) => x[0] === code); return c ? (lang === 'en' ? c[2] : c[1]) : code; };
+
+export const countryLabel = (code, locale) => countryName(code, locale === 'en' ? 'en' : 'ar');
 
 export async function loadTournaments(client, guildId) {
     const raw = await client.db.get(key(guildId), null);
@@ -53,10 +64,17 @@ export async function handleRegisterButton(interaction, client, args) {
     if (!t.open) return reply(interaction, L.closed);
     if (t.max && t.entries.length >= t.max) return reply(interaction, L.full);
     if (t.entries.some((e) => e.userId === interaction.user.id)) return reply(interaction, L.dup);
-    const inp = (cid, label, style = TextInputStyle.Short) =>
-        new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(cid).setLabel(String(label).slice(0, 45)).setStyle(style).setRequired(true).setMaxLength(100));
+    const en = look.lang === 'en';
+    const lab = (label) => new LabelBuilder().setLabel(String(label).slice(0, 45));
+    const txt = (cid, max = 100) => new TextInputBuilder().setCustomId(cid).setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(max);
     const modal = new ModalBuilder().setCustomId(`tournmodal:${t.id}`).setTitle(L.modal)
-        .addComponents(inp('name', L.name), inp('phone', L.phone), inp('country', L.country), ...(t.extras || []).slice(0, 2).map((x, i) => inp(`x${i}`, x)));
+        .addLabelComponents(
+            lab(L.uid).setTextInputComponent(txt('uid', 40)),
+            lab(L.country).setStringSelectMenuComponent(new StringSelectMenuBuilder().setCustomId('country').setPlaceholder(L.pick).setRequired(true)
+                .addOptions(COUNTRIES.map((c) => ({ label: en ? c[2] : c[1], value: c[0] })))),
+            lab(L.shot).setFileUploadComponent(new FileUploadBuilder().setCustomId('shot').setMinValues(1).setMaxValues(1).setRequired(true)),
+            ...(t.extras || []).slice(0, 2).map((x, i) => lab(x).setTextInputComponent(txt(`x${i}`))),
+        );
     return interaction.showModal(modal).catch(() => {});
 }
 
@@ -70,35 +88,45 @@ export async function handleRegisterModal(interaction, client, args) {
     if (!t.open) return reply(interaction, L.closed);
     if (t.max && t.entries.length >= t.max) return reply(interaction, L.full);
     if (t.entries.some((e) => e.userId === interaction.user.id)) return reply(interaction, L.dup);
-    const clean = (s) => String(s || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 100);
-    const phone = clean(interaction.fields.getTextInputValue('phone'));
-    if (!/^\+?[0-9 ()\-]{6,20}$/.test(phone)) return reply(interaction, L.bad);
+    const clean = (v) => String(v || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 100);
+    const lang = look.lang === 'en' ? 'en' : 'ar';
+    const uid = clean(interaction.fields.getTextInputValue('uid'));
+    const code = (interaction.fields.getStringSelectValues('country') || [])[0];
+    const file = interaction.fields.getUploadedFiles('shot', false)?.first?.();
+    if (!uid || !COUNTRIES.some((c) => c[0] === code)) return reply(interaction, L.gone);
+    if (!file || !/^image\/(png|jpe?g|webp)/i.test(file.contentType || '') || (file.size || 0) > 8 * 1024 * 1024) return reply(interaction, L.badImg);
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
     const entry = {
         userId: interaction.user.id,
         tag: interaction.user.tag,
-        name: clean(interaction.fields.getTextInputValue('name')),
-        phone,
-        country: clean(interaction.fields.getTextInputValue('country')),
+        uid,
+        country: code,
+        image: null,
         extras: (t.extras || []).slice(0, 2).map((_, i) => clean(interaction.fields.getTextInputValue(`x${i}`))),
         at: Date.now(),
     };
-    t.entries.push(entry);
-    await saveTournaments(client, interaction.guildId, list);
-    await reply(interaction, L.ok);
+    let posted = false;
     try {
         const ch = interaction.guild.channels.cache.get(t.entriesChannelId);
         if (ch?.isTextBased()) {
-            const embed = new EmbedBuilder().setColor(0x22c55e).setTitle(`${L.entry} #${t.entries.length} - ${t.title}`.slice(0, 256))
+            const ext = (file.name || 'shot.png').split('.').pop().replace(/[^a-z0-9]/gi, '').slice(0, 5) || 'png';
+            const fname = `entry-${t.entries.length + 1}.${ext}`;
+            const embed = new EmbedBuilder().setColor(0x22c55e).setTitle(`${L.entry} #${t.entries.length + 1} - ${t.title}`.slice(0, 256))
                 .addFields(
-                    { name: L.name, value: entry.name || '-', inline: true },
-                    { name: L.phone, value: entry.phone, inline: true },
-                    { name: L.country, value: entry.country || '-', inline: true },
+                    { name: L.uid, value: `\`${uid}\``, inline: true },
+                    { name: L.country, value: countryName(code, lang), inline: true },
+                    { name: L.user, value: `<@${entry.userId}>`, inline: false },
                     ...(t.extras || []).slice(0, 2).map((lab, i) => ({ name: String(lab).slice(0, 256), value: entry.extras[i] || '-', inline: true })),
-                    { name: L.user, value: `<@${entry.userId}> (${entry.userId})`, inline: false },
-                );
-            await ch.send({ embeds: [embed], allowedMentions: { parse: [] } });
+                )
+                .setImage(`attachment://${fname}`);
+            const msg = await ch.send({ embeds: [embed], files: [new AttachmentBuilder(file.url, { name: fname })], allowedMentions: { parse: [] } });
+            entry.image = msg.attachments.first()?.url || null;
+            posted = true;
         }
-    } catch { /* entry is stored even if the channel post fails */ }
+    } catch { /* handled below */ }
+    t.entries.push(entry);
+    await saveTournaments(client, interaction.guildId, list);
+    await interaction.editReply({ content: posted ? L.ok : `${L.ok}` }).catch(() => {});
 }
 
 export function toCsv(t) {
@@ -107,7 +135,8 @@ export function toCsv(t) {
         if (/^[=+\-@]/.test(s)) s = `'${s}`;
         return `"${s.replace(/"/g, '""')}"`;
     };
-    const head = ['#', 'Name', 'Phone', 'Country', ...(t.extras || []).slice(0, 2), 'Discord ID', 'Discord tag', 'Registered at'];
-    const rows = t.entries.map((e, i) => [i + 1, e.name, e.phone, e.country, ...(t.extras || []).slice(0, 2).map((_, k) => e.extras?.[k] || ''), e.userId, e.tag, new Date(e.at).toISOString()]);
+    const ex = (t.extras || []).slice(0, 2);
+    const head = ['#', 'Player ID / UID', 'Country', ...ex, 'Discord ID', 'Discord tag', 'Screenshot URL', 'Registered at'];
+    const rows = t.entries.map((e, i) => [i + 1, e.uid, countryName(e.country, 'en'), ...ex.map((_, k) => e.extras?.[k] || ''), e.userId, e.tag, e.image || '', new Date(e.at).toISOString()]);
     return '\uFEFF' + [head, ...rows].map((r) => r.map(safe).join(',')).join('\r\n');
 }
