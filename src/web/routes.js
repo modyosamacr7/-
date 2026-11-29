@@ -322,6 +322,8 @@ async function sendPage(req, res) {
     const { guild, client } = ctx;
     const sendColor = await getEmbedColor(client, guild.id);
     const t = req.t;
+    let stickers = [];
+    try { stickers = [...((await guild.stickers?.fetch?.()) || guild.stickers?.cache || new Map()).values()].filter((x) => x.available !== false).slice(0, 60); } catch { stickers = [...(guild.stickers?.cache?.values?.() || [])]; }
     const status = req.query.sent;
     const msg = status === '1' ? notice(t('send.ok'), 'good') : status === '0' ? notice(t('send.fail'), 'bad') : status === 'perm' ? notice(t('send.noPerm'), 'bad') : '';
     const content = `
@@ -334,6 +336,32 @@ async function sendPage(req, res) {
             <script type="application/json" id="tplData">${JSON.stringify(MESSAGE_TEMPLATES.map((m) => ({ id: m.id, color: m.color, t: m[req.locale === 'en' ? 'en' : 'ar'] }))).replace(/</g, '\\u003c')}</script>
         </div>
         <div class="card">
+            <h2 class="card-title">${esc(t('send.preview'))}</h2>
+            <div class="dc-embed" id="dcEmbed" style="border-inline-start:4px solid ${esc(sendColor)}">
+                <div class="dc-main">
+                    <div class="dc-title" id="pvTitle"></div>
+                    <div class="dc-desc" id="pvBody"></div>
+                </div>
+                <img class="dc-thumb" id="pvThumb" alt="" hidden>
+                <img class="dc-big" id="pvImage" alt="" hidden>
+                <div class="dc-foot"><img id="pvFootIcon" alt="" hidden><span id="pvFooter"></span></div>
+            </div>
+        </div>
+        <style>
+        .dc-embed{background:#2b2d31;border-radius:8px;padding:12px 14px;max-width:520px;display:grid;grid-template-columns:1fr auto;gap:8px 12px;color:#dbdee1;font-size:14px}
+        .dc-main{min-width:0}.dc-title{font-weight:700;color:#fff;font-size:16px;margin-bottom:4px;white-space:pre-wrap;word-break:break-word}
+        .dc-desc{white-space:pre-wrap;word-break:break-word}
+        .dc-thumb{width:72px;height:72px;object-fit:cover;border-radius:6px;grid-column:2;grid-row:1}
+        .dc-big{grid-column:1/-1;width:100%;border-radius:6px;max-height:320px;object-fit:cover}
+        .dc-foot{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:12px;color:#b5bac1}
+        .dc-foot img{width:20px;height:20px;border-radius:50%;object-fit:cover}
+        .sd-stickers{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+        .sd-st{display:flex;flex-direction:column;align-items:center;gap:4px;width:84px;padding:6px;border:1px solid rgba(255,255,255,.12);border-radius:10px;cursor:pointer;font-size:11px;text-align:center}
+        .sd-st img{width:64px;height:64px;object-fit:contain}
+        .sd-st:has(input:checked){border-color:#3b82f6;background:rgba(59,130,246,.15)}
+        .sd-st input{position:absolute;opacity:0;pointer-events:none}
+        </style>
+        <div class="card">
             <form method="post" action="/dashboard/${guild.id}/send" id="sendForm">
                 ${formField({ label: t('send.channel'), input: channelSelect('channelId', '', guild, t) })}
                 ${formField({ label: t('send.text'), input: `<textarea class="input" name="text" rows="4" maxlength="2000"></textarea>` })}
@@ -341,7 +369,29 @@ async function sendPage(req, res) {
                 ${formField({ label: t('welcome.embedTitle'), input: textInput('embedTitle', '', 'maxlength="256"') })}
                 ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="embedBody" rows="4" maxlength="4000"></textarea>` })}
                 ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="${esc(sendColor)}">` })}
-                ${formField({ label: t('welcome.embedImage'), hint: t('common.optional'), input: textInput('embedImage', '', 'inputmode="url" dir="ltr"') })}
+                <div class="field"><span class="field-label">${esc(t('send.thumbFile'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    <input type="file" data-pick="embedThumb" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
+                    <input type="hidden" name="embedThumb" id="sd_embedThumb" value="">
+                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedThumb" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
+                    <span class="muted-inline">${esc(t('send.thumbHint'))}</span>
+                </div>
+                <div class="field"><span class="field-label">${esc(t('send.imageFile'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    <input type="file" data-pick="embedData" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
+                    <input type="hidden" name="embedData" id="sd_embedData" value="">
+                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedData" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
+                    <span class="muted-inline">${esc(t('send.imageHint'))}</span>
+                </div>
+                ${formField({ label: t('send.footerText'), input: textInput('embedFooter', guild.name || '', 'maxlength="200"') })}
+                <div class="field"><span class="field-label">${esc(t('send.footerIcon'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    <input type="file" data-pick="embedFooterIcon" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
+                    <input type="hidden" name="embedFooterIcon" id="sd_embedFooterIcon" value="">
+                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedFooterIcon" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
+                    <span class="muted-inline">${esc(t('send.footerIconHint'))}</span>
+                </div>
+                <div class="field"><span class="field-label">${esc(t('send.stickers'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    ${stickers.length ? `<div class="sd-stickers">${stickers.map((x) => `<label class="sd-st"><input type="checkbox" name="stickerIds" value="${esc(x.id)}"><img src="${esc(x.url)}" alt="${esc(x.name)}" loading="lazy"><span>${esc(x.name)}</span></label>`).join('')}</div>` : `<span class="muted-inline">${esc(t('send.noStickers'))}</span>`}
+                    <span class="muted-inline">${esc(t('send.stickersHint'))}</span>
+                </div>
                 <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('send.btn'))}</button></div>
             </form>
         </div>
@@ -349,6 +399,28 @@ async function sendPage(req, res) {
         (function(){var d=JSON.parse(document.getElementById('tplData').textContent);document.querySelectorAll('[data-tpl]').forEach(function(b){b.addEventListener('click',function(){
         var m=d.filter(function(x){return x.id===b.dataset.tpl})[0];if(!m)return;var f=document.getElementById('sendForm');
         f.elements.embedTitle.value=m.t.title;f.elements.embedBody.value=m.t.body;f.elements.embedColor.value=m.color;f.elements.embedBody.scrollIntoView({block:'center'});});});})();
+        (function(){var F=document.getElementById('sendForm');
+        var cfg={embedThumb:{max:256,type:'image/png',prev:'pvThumb'},embedData:{max:1600,type:'image/jpeg',prev:'pvImage'},embedFooterIcon:{max:128,type:'image/png',prev:'pvFootIcon'}};
+        function $(i){return document.getElementById(i)}
+        function render(){var ti=F.elements.embedTitle.value,bo=F.elements.embedBody.value,ft=F.elements.embedFooter.value;
+        $('pvTitle').textContent=ti;$('pvTitle').style.display=ti?'':'none';$('pvBody').textContent=bo;$('pvBody').style.display=bo?'':'none';
+        $('pvFooter').textContent=ft;$('dcEmbed').style.borderInlineStartColor=F.elements.embedColor.value;
+        $('pvFootIcon').hidden=!F.elements.embedFooterIcon.value;
+        Object.keys(cfg).forEach(function(k){var v=F.elements[k].value,e=$(cfg[k].prev);if(v){e.src=v;e.hidden=false;}else{e.hidden=true;}});
+        document.querySelectorAll('[data-clear]').forEach(function(c){c.hidden=!F.elements[c.dataset.clear].value;});}
+        F.addEventListener('change',function(e){if(e.target.name==='stickerIds'&&F.querySelectorAll('input[name=stickerIds]:checked').length>3){e.target.checked=false;}});
+        F.addEventListener('input',render);
+        document.querySelectorAll('[data-tpl]').forEach(function(b){b.addEventListener('click',function(){setTimeout(render,0)})});
+        document.querySelectorAll('[data-clear]').forEach(function(c){c.addEventListener('click',function(){var k=c.dataset.clear;F.elements[k].value='';F.querySelector('[data-pick='+k+']').value='';render();});});
+        document.querySelectorAll('[data-pick]').forEach(function(f){var k=f.dataset.pick,o=cfg[k];f.addEventListener('change',function(){var file=f.files[0];if(!file){F.elements[k].value='';render();return;}
+        var img=new Image(),u=URL.createObjectURL(file);img.onerror=function(){F.elements[k].value='';f.value='';render();alert('Unsupported image');};
+        img.onload=function(){var sc=Math.min(1,o.max/Math.max(img.width,img.height)),w=Math.round(img.width*sc),h=Math.round(img.height*sc);
+        var cv=document.createElement('canvas');cv.width=w;cv.height=h;var x=cv.getContext('2d');
+        if(o.type==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,w,h);}
+        x.drawImage(img,0,0,w,h);var out=cv.toDataURL(o.type,0.85),q=0.85;
+        while(o.type==='image/jpeg'&&out.length>3000000&&q>0.4){q-=0.15;out=cv.toDataURL(o.type,q);}
+        F.elements[k].value=out;URL.revokeObjectURL(u);render();};img.src=u;});});
+        render();})();
         </script>`;
     res.send(layout(req, { title: t('send.title'), content, active: 'send', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
 }
@@ -368,18 +440,39 @@ async function sendPost(req, res) {
         const text = String(b.text || '').slice(0, 2000);
         const title = String(b.embedTitle || '').slice(0, 256);
         const body = String(b.embedBody || '').slice(0, 4000);
-        const image = String(b.embedImage || '').trim();
+        const pickImg = (v, name, kind) => {
+            const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(String(v || ''));
+            if (!m || m[2].length > 4000000) return null;
+            const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+            return { attachment: Buffer.from(m[2], 'base64'), name: `${name}.${ext}` };
+        };
+        const fBig = pickImg(b.embedData, 'image');
+        const fThumb = pickImg(b.embedThumb, 'thumb');
+        const fIcon = pickImg(b.embedFooterIcon, 'footer');
+        const footerText = String(b.embedFooter || '').trim().slice(0, 2048);
+        if (b.stickerIds) await guild.stickers?.fetch?.().catch(() => {});
+        const wantSt = [].concat(b.stickerIds || []).map(String);
+        const stickerIds = wantSt.filter((id) => guild.stickers?.cache?.has(id)).slice(0, 3);
         const payload = { allowedMentions: { parse: [] } };
+        if (stickerIds.length) payload.stickers = stickerIds;
+        payload.files = [fBig, fThumb, fIcon].filter(Boolean);
         if (text) payload.content = text;
-        if (title || body || image) {
+        if (title || body || fBig || fThumb) {
             const embed = {};
             if (title) embed.title = title;
             if (body) embed.description = body;
             if (/^#[0-9a-fA-F]{6}$/.test(String(b.embedColor || ''))) embed.color = parseInt(String(b.embedColor).slice(1), 16);
-            if (/^https:\/\//i.test(image)) embed.image = { url: image };
+            if (fBig) embed.image = { url: `attachment://${fBig.name}` };
+            if (fThumb) embed.thumbnail = { url: `attachment://${fThumb.name}` };
+            if (footerText) {
+                embed.footer = { text: footerText };
+                if (fIcon) embed.footer.icon_url = `attachment://${fIcon.name}`;
+                else { const gi = guild.iconURL?.({ extension: 'png', size: 64 }) || client.user?.displayAvatarURL?.({ extension: 'png', size: 64 }); if (gi) embed.footer.icon_url = gi; }
+            }
             payload.embeds = [embed];
         }
-        if (!payload.content && !payload.embeds) return res.redirect(`${base}?sent=0`);
+        if (!payload.content && !payload.embeds && !payload.stickers) return res.redirect(`${base}?sent=0`);
+        if (!payload.embeds) delete payload.files;
         await channel.send(payload);
         res.redirect(`${base}?sent=1`);
     } catch (err) {
@@ -1305,7 +1398,7 @@ export function registerRoutes(app) {
     app.get('/dashboard/:guildId/templates/:tid', requireAuth, templatePreview);
     app.post('/dashboard/:guildId/templates/:tid', requireAuth, express.urlencoded({ extended: false }), templateApply);
     app.get('/dashboard/:guildId/send', requireAuth, sendPage);
-    app.post('/dashboard/:guildId/send', requireAuth, express.urlencoded({ extended: false }), sendPost);
+    app.post('/dashboard/:guildId/send', requireAuth, express.urlencoded({ extended: false, limit: '12mb' }), sendPost);
     app.get('/dashboard/:guildId/rooms', requireAuth, roomsPage);
     app.post('/dashboard/:guildId/rooms', requireAuth, express.urlencoded({ extended: false }), roomsSave);
     app.get('/dashboard/:guildId/tournaments', requireAuth, tournamentsPage);
