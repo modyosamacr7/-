@@ -1123,6 +1123,9 @@ async function tournamentsPage(req, res) {
     const { client, guild } = ctx;
     const t = req.t;
     const list = await loadTournaments(client, guild.id);
+    const tpls = await loadSavedEmbeds(client, guild.id);
+    const sendColor = '#3b82f6';
+    const ed = {};
     const q = req.query || {};
     const msg = q.ok === '1' ? notice(t('common.saved'), 'good') : q.ok === '0' ? notice(t('tour.failed'), 'warn') : '';
     const cards = list.map((x) => `<div class="card">
@@ -1139,20 +1142,110 @@ async function tournamentsPage(req, res) {
         <h1 class="page-title">${esc(t('tour.title'))}</h1>
         <p class="page-sub">${esc(t('tour.sub'))}</p>
         ${msg}
+        <div class="card">
+            <h2 class="card-title">${esc(t('send.preview'))}</h2>
+            <div class="dc-embed" id="dcEmbed" style="border-inline-start:4px solid ${esc(sendColor)}">
+                <div class="dc-main">
+                    <div class="dc-title" id="pvTitle"></div>
+                    <div class="dc-desc" id="pvBody"></div>
+                </div>
+                <img class="dc-thumb" id="pvThumb" alt="" hidden>
+                <img class="dc-big" id="pvImage" alt="" hidden>
+                <div class="dc-foot"><img id="pvFootIcon" alt="" hidden><span id="pvFooter"></span></div>
+            </div>
+        </div>
         <div class="card"><h2 class="card-title">${esc(t('tour.create'))}</h2>
-        <form method="post" action="/dashboard/${guild.id}/tournaments">
-            ${formField({ label: t('tour.ttitle'), input: textInput('title', '', 'maxlength="100" required') })}
-            ${formField({ label: t('tour.desc'), input: `<textarea class="input" name="description" rows="3" maxlength="1500"></textarea>` })}
+        ${tpls.length ? `<div class="field"><span class="field-label">${esc(t('tour.loadTpl'))}</span><select class="input" id="tplPick"><option value="">-</option>${tpls.map((x) => `<option value="${esc(x.id)}">${esc(x.name || x.title)}</option>`).join('')}</select><script type="application/json" id="tplJson">${JSON.stringify(tpls).replace(/</g, '\\u003c')}</script></div>` : ''}
+        <form method="post" action="/dashboard/${guild.id}/tournaments" id="sendForm">
+            ${formField({ label: t('tour.ttitle'), input: textInput('embedTitle', '', 'maxlength="100" required') })}
+            ${formField({ label: t('tour.desc'), input: `<textarea class="input" name="embedBody" rows="5" maxlength="2000"></textarea>` })}
+            ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="#3b82f6">` })}
+                <div class="field"><span class="field-label">${esc(t('send.thumbFile'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    <input type="file" data-pick="embedThumb" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
+                    <input type="hidden" name="embedThumb" id="sd_embedThumb" value="${esc(ed.thumb || '')}">
+                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedThumb" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
+                    <span class="muted-inline">${esc(t('send.thumbHint'))}</span>
+                </div>
+                <div class="field"><span class="field-label">${esc(t('send.imageFile'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    <input type="file" data-pick="embedData" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
+                    <input type="hidden" name="embedData" id="sd_embedData" value="${esc(ed.image || '')}">
+                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedData" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
+                    <span class="muted-inline">${esc(t('send.imageHint'))}</span>
+                </div>
+                ${formField({ label: t('send.footerText'), input: textInput('embedFooter', guild.name || '', 'maxlength="200"') })}
+                <div class="field"><span class="field-label">${esc(t('send.footerIcon'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    <input type="file" data-pick="embedFooterIcon" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
+                    <input type="hidden" name="embedFooterIcon" id="sd_embedFooterIcon" value="${esc(ed.footerIcon || '')}">
+                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedFooterIcon" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
+                    <span class="muted-inline">${esc(t('send.footerIconHint'))}</span>
+                </div>
+                ${formField({ label: t('tour.btnLabel'), input: textInput('btnLabel', '', 'maxlength="40"') })}
             ${formField({ label: t('tour.announceCh'), input: channelSelect('announceChannelId', '', guild, t) })}
             ${formField({ label: t('tour.entriesCh'), input: channelSelect('entriesChannelId', '', guild, t) })}
             ${formField({ label: t('tour.max'), hint: t('tour.maxHint'), input: textInput('max', '0', 'inputmode="numeric"') })}
             ${formField({ label: t('tour.extra1'), input: textInput('extra1', '', 'maxlength="45"') })}
             ${formField({ label: t('tour.extra2'), input: textInput('extra2', '', 'maxlength="45"') })}
+            ${formField({ label: t('eb.name'), input: textInput('saveName', '', 'maxlength="60"') })}
             <p class="page-sub">${esc(t('tour.privacy'))}</p>
-            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('tour.publish'))}</button></div>
+            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('tour.publish'))}</button> <button class="btn btn-ghost" type="submit" formaction="/dashboard/${guild.id}/tournaments/save-template" formnovalidate>${esc(t('tour.saveTpl'))}</button></div>
         </form></div>
-        ${cards}`;
+        <style>
+        .dc-embed{background:#2b2d31;border-radius:8px;padding:12px 14px;max-width:520px;display:grid;grid-template-columns:1fr auto;gap:8px 12px;color:#dbdee1;font-size:14px}
+        .dc-main{min-width:0}.dc-title{font-weight:700;color:#fff;font-size:16px;margin-bottom:4px;white-space:pre-wrap;word-break:break-word}
+        .dc-desc{white-space:pre-wrap;word-break:break-word}
+        .dc-thumb{width:72px;height:72px;object-fit:cover;border-radius:6px;grid-column:2;grid-row:1}
+        .dc-big{grid-column:1/-1;width:100%;border-radius:6px;max-height:320px;object-fit:cover}
+        .dc-foot{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:12px;color:#b5bac1}
+        .dc-foot img{width:20px;height:20px;border-radius:50%;object-fit:cover}
+        </style>
+        ${cards}
+        <script>
+        (function(){var P=document.getElementById('tplPick');if(!P)return;var D=JSON.parse(document.getElementById('tplJson').textContent);var F=document.getElementById('sendForm');
+        P.addEventListener('change',function(){var m=D.filter(function(x){return x.id===P.value})[0];if(!m)return;
+        F.elements.embedTitle.value=m.title||'';F.elements.embedBody.value=m.body||'';F.elements.embedColor.value=m.color||'#3b82f6';F.elements.embedFooter.value=m.footer||'';
+        F.elements.embedThumb.value=m.thumb||'';F.elements.embedData.value=m.image||'';F.elements.embedFooterIcon.value=m.footerIcon||'';F.dispatchEvent(new Event('input',{bubbles:true}));});})();
+        (function(){var F=document.getElementById('sendForm');
+        var cfg={embedThumb:{max:256,type:'image/png',budget:90000,prev:'pvThumb'},embedData:{max:1600,type:'image/jpeg',budget:380000,prev:'pvImage'},embedFooterIcon:{max:128,type:'image/png',budget:40000,prev:'pvFootIcon'}};
+        function $(i){return document.getElementById(i)}
+        function render(){var ti=F.elements.embedTitle.value,bo=F.elements.embedBody.value,ft=F.elements.embedFooter.value;
+        $('pvTitle').textContent=ti;$('pvTitle').style.display=ti?'':'none';$('pvBody').textContent=bo;$('pvBody').style.display=bo?'':'none';
+        $('pvFooter').textContent=ft;$('dcEmbed').style.borderInlineStartColor=F.elements.embedColor.value;
+        $('pvFootIcon').hidden=!F.elements.embedFooterIcon.value;
+        Object.keys(cfg).forEach(function(k){var v=F.elements[k].value,e=$(cfg[k].prev);if(v){e.src=v;e.hidden=false;}else{e.hidden=true;}});
+        document.querySelectorAll('[data-clear]').forEach(function(c){c.hidden=!F.elements[c.dataset.clear].value;});}
+        F.addEventListener('change',function(e){if(e.target.name==='stickerIds'&&F.querySelectorAll('input[name=stickerIds]:checked').length>3){e.target.checked=false;}});
+        F.addEventListener('input',render);
+        document.querySelectorAll('[data-tpl]').forEach(function(b){b.addEventListener('click',function(){setTimeout(render,0)})});
+        document.querySelectorAll('[data-clear]').forEach(function(c){c.addEventListener('click',function(){var k=c.dataset.clear;F.elements[k].value='';F.querySelector('[data-pick='+k+']').value='';render();});});
+        document.querySelectorAll('[data-pick]').forEach(function(f){var k=f.dataset.pick,o=cfg[k];f.addEventListener('change',function(){var file=f.files[0];if(!file){F.elements[k].value='';render();return;}
+        var img=new Image(),u=URL.createObjectURL(file);img.onerror=function(){F.elements[k].value='';f.value='';render();alert('Unsupported image');};
+        img.onload=function(){var sc=Math.min(1,o.max/Math.max(img.width,img.height)),type=o.type,q=0.85,out='',n=0;
+        do{var w=Math.max(1,Math.round(img.width*sc)),h=Math.max(1,Math.round(img.height*sc));
+        var cv=document.createElement('canvas');cv.width=w;cv.height=h;var x=cv.getContext('2d');
+        if(type==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,w,h);}
+        x.drawImage(img,0,0,w,h);out=cv.toDataURL(type,q);n++;
+        if(out.length>o.budget){if(type==='image/png'){type='image/jpeg';}else if(q>0.55){q-=0.15;}else{sc*=0.8;q=0.8;}}}
+        while(out.length>o.budget&&n<14);
+        F.elements[k].value=out.length>o.budget?'':out;URL.revokeObjectURL(u);render();};img.src=u;});});
+        F.addEventListener('submit',function(e){var tot=0;Array.prototype.forEach.call(F.elements,function(el){if(el.name&&el.type!=='file'&&el.value)tot+=el.value.length;});
+        if(tot>800000){e.preventDefault();alert('حجم الصور كبير على السيرفر. شيل صورة أو اختار صورة أصغر.\\nThe images are too large. Remove one or pick smaller images.');}});
+        render();})();
+        </script>`;
     res.send(layout(req, { title: t('tour.title'), content, active: 'tournaments', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function tournamentSaveTemplate(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `/dashboard/${guild.id}/tournaments`;
+    try {
+        const list = await loadSavedEmbeds(client, guild.id);
+        if (list.length >= 40) return res.redirect(`${base}?ok=0`);
+        list.unshift(embRecord(req.body || {}, `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`));
+        await client.db.set(EMB_KEY(guild.id), list);
+        res.redirect(`${base}?ok=1`);
+    } catch { res.redirect(`${base}?ok=0`); }
 }
 
 async function tournamentCreate(req, res) {
@@ -1165,7 +1258,7 @@ async function tournamentCreate(req, res) {
         const list = await loadTournaments(client, guild.id);
         const ann = guild.channels?.cache?.get(String(b.announceChannelId || ''));
         const ent = guild.channels?.cache?.get(String(b.entriesChannelId || ''));
-        const title = String(b.title || '').trim().slice(0, 100);
+        const title = String(b.embedTitle || b.title || '').trim().slice(0, 100);
         if (!title || !ann || !ent || ![0, 5].includes(ann.type) || ![0, 5].includes(ent.type) || list.length >= 25) return res.redirect(`${base}?ok=0`);
         const me = guild.members?.me;
         for (const c of [ann, ent]) {
@@ -1174,7 +1267,8 @@ async function tournamentCreate(req, res) {
         }
         const max = Math.max(0, Math.min(100000, parseInt(b.max, 10) || 0));
         const extras = [b.extra1, b.extra2].map((x) => String(x || '').trim().slice(0, 45)).filter(Boolean);
-        const tour = { id: newId(), title, description: String(b.description || '').slice(0, 1500), entriesChannelId: ent.id, announceChannelId: ann.id, max, extras, open: true, createdAt: Date.now(), entries: [] };
+        const er = embRecord(b, 'x');
+        const tour = { id: newId(), title, description: String(b.embedBody || b.description || '').slice(0, 2000), color: er.color, footer: er.footer, thumb: er.thumb, image: er.image, footerIcon: er.footerIcon, btnLabel: String(b.btnLabel || '').trim().slice(0, 40), entriesChannelId: ent.id, announceChannelId: ann.id, max, extras, open: true, createdAt: Date.now(), entries: [] };
         const look = await getGuildLook(client, guild.id);
         const msg = await ann.send(announcement(tour, look.lang));
         tour.messageId = msg.id;
@@ -2007,7 +2101,8 @@ export function registerRoutes(app) {
     app.get('/dashboard/:guildId/rooms', requireAuth, roomsPage);
     app.post('/dashboard/:guildId/rooms', requireAuth, express.urlencoded({ extended: false }), roomsSave);
     app.get('/dashboard/:guildId/tournaments', requireAuth, tournamentsPage);
-    app.post('/dashboard/:guildId/tournaments', requireAuth, express.urlencoded({ extended: false }), tournamentCreate);
+    app.post('/dashboard/:guildId/tournaments/save-template', requireAuth, express.urlencoded({ extended: false, limit: '12mb' }), tournamentSaveTemplate);
+    app.post('/dashboard/:guildId/tournaments', requireAuth, express.urlencoded({ extended: false, limit: '12mb' }), tournamentCreate);
     app.get('/dashboard/:guildId/tournaments/:tid.csv', requireAuth, tournamentCsv);
     app.post('/dashboard/:guildId/tournaments/:tid/:action', requireAuth, tournamentAction);
     app.get('/dashboard/:guildId/customize', requireAuth, customizePage);
