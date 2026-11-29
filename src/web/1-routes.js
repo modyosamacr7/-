@@ -1,0 +1,1428 @@
+// routes.js — dashboard pages: landing, server picker, per-guild sections,
+// VIP management and the platform admin page.
+
+import express from 'express';
+import { getGuildConfig, patchGuildConfig } from '../services/config/guildConfig.js';
+import { getWelcomeConfig, saveWelcomeConfig } from '../utils/database.js';
+import { getModerationCases } from '../utils/moderation.js';
+import { Routes } from 'discord.js';
+import { getJoinToCreateConfig, saveJoinToCreateConfig } from '../utils/database.js';
+import { getGuildLook, setGuildLook } from '../utils/guildLook.js';
+import { loadTournaments, saveTournaments, newId, announcement, toCsv, countryLabel } from '../services/tournament.js';
+import { registerAdmin } from './admin.js';
+import { MESSAGE_TEMPLATES, SERVER_TEMPLATES, getServerTemplate, countTemplate, applyServerTemplate } from '../services/templates.js';
+import { loadPanel, savePanel, publishPanel, MAX_TYPES, validEmoji } from '../services/ticketPanel.js';
+import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
+import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
+import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon } from './render.js';
+
+// Permissions the bot's commands actually use (grounded in src/commands):
+// ManageGuild, ManageChannels, ManageRoles, Kick/Ban/ModerateMembers,
+// ManageMessages, ViewAuditLog, ViewChannel, SendMessages, EmbedLinks,
+// AttachFiles, ReadMessageHistory, AddReactions, MentionEveryone,
+// Connect, Speak, MoveMembers, PrioritySpeaker, ChangeNickname (per-guild identity).
+const BOT_PERMISSIONS = [
+    0x20n, // ManageGuild
+    0x10n, // ManageChannels
+    0x10000000n, // ManageRoles
+    0x2n, // KickMembers
+    0x4n, // BanMembers
+    0x10000000000n, // ModerateMembers (timeouts)
+    0x2000n, // ManageMessages (purge)
+    0x80n, // ViewAuditLog (cases)
+    0x400n, // ViewChannel
+    0x800n, // SendMessages
+    0x4000n, // EmbedLinks
+    0x8000n, // AttachFiles
+    0x10000n, // ReadMessageHistory
+    0x40n, // AddReactions
+    0x20000n, // MentionEveryone (giveaways)
+    0x100000n, // Connect (music)
+    0x200000n, // Speak
+    0x100n, // PrioritySpeaker
+    0x1000000n, // MoveMembers
+    0x4000000n, // ChangeNickname (per-guild bot identity)
+].reduce((a, b) => a | b, 0n);
+
+function botInviteUrl(req) {
+    const clientId = getClientId();
+    const params = new URLSearchParams({
+        client_id: String(clientId),
+        permissions: BOT_PERMISSIONS.toString(),
+        scope: 'bot applications.commands',
+    });
+    return `https://discord.com/oauth2/authorize?${params.toString()}`;
+}
+
+async function loadGuildPage(req, res) {
+    const { guildId } = req.params;
+    const access = await assertGuildAccess(req, req.app.locals.botClient, guildId);
+    if (!access.ok) {
+        res.status(403).send(
+            layout(req, {
+                title: '403',
+                content: `<div class="card"><h1 class="page-title">403</h1><p class="page-sub">${esc(req.t('auth.forbidden'))}</p></div>`,
+                user: req.user,
+                isAdminUser: isAdmin(req.user),
+            }),
+        );
+        return null;
+    }
+    if (!access.botPresent) {
+        res.status(404).send(
+            layout(req, {
+                title: req.t('auth.botMissing'),
+                content: `<div class="card"><h1 class="page-title">${esc(req.t('auth.botMissing'))}</h1>
+                    <a class="btn btn-primary" href="${esc(botInviteUrl(req))}" rel="noopener">${esc(req.t('auth.inviteBot'))}</a></div>`,
+                user: req.user,
+                isAdminUser: isAdmin(req.user),
+            }),
+        );
+        return null;
+    }
+    const client = req.app.locals.botClient;
+    const guild = client.guilds.cache.get(guildId) || { id: guildId, name: access.entry?.name || guildId, icon: access.entry?.icon || null };
+    return { client, guild };
+}
+
+async function safeList(client, prefix) {
+    try {
+        if (!client.db || typeof client.db.list !== 'function') return [];
+        return await client.db.list(prefix);
+    } catch {
+        return [];
+    }
+}
+
+async function safeGet(client, key, fallback = null) {
+    try {
+        if (!client.db || typeof client.db.get !== 'function') return fallback;
+        const value = await client.db.get(key, fallback);
+        return value ?? fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+// ---------- pages ----------
+
+function landingPage(req, res) {
+    const t = req.t;
+    const feats = [
+        ['shield', t('landing.featModerationT'), t('landing.featModerationD')],
+        ['ticket', t('landing.featTicketsT'), t('landing.featTicketsD')],
+        ['chart', t('landing.featLevelingT'), t('landing.featLevelingD')],
+        ['coin', t('landing.featEconomyT'), t('landing.featEconomyD')],
+        ['gift', t('landing.featGiveawaysT'), t('landing.featGiveawaysD')],
+        ['music', t('landing.featMusicT'), t('landing.featMusicD')],
+    ];
+    const bot = req.app.locals.botClient;
+    const nGuilds = bot?.guilds?.cache?.size ?? 0;
+    const nMembers = bot?.guilds?.cache ? [...bot.guilds.cache.values()].reduce((n, g) => n + (g.memberCount || 0), 0) : 0;
+    const nCmds = bot?.commands?.size || 99;
+    const stat = (v, l) => `<div class="landing-stat"><div class="landing-stat-v">${esc(v)}</div><div class="landing-stat-l">${esc(l)}</div></div>`;
+    const steps = [
+        ['1', t('landing.step1T'), t('landing.step1D')],
+        ['2', t('landing.step2T'), t('landing.step2D')],
+        ['3', t('landing.step3T'), t('landing.step3D')],
+    ];
+    const ctaHref = req.user ? '/dashboard' : '/login';
+    const content = `
+    <section class="hero hero-xl">
+        <img class="hero-logo" src="/static/logo-full.webp" alt="raze • system">
+        <h1>${esc(t('landing.heroTitle'))}</h1>
+        <p>${esc(t('landing.heroSubtitle'))}</p>
+        <div class="hero-actions">
+            <a class="btn btn-primary btn-lg" href="${ctaHref}">${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</a>
+            <a class="btn btn-lg" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}</a>
+        </div>
+    </section>
+    <section class="landing-stats">
+        ${stat(nGuilds, t('landing.statServers'))}${stat(nMembers.toLocaleString('en'), t('landing.statMembers'))}${stat(nCmds + '+', t('landing.statCommands'))}${stat(formatUptime(process.uptime()), t('landing.statUptime'))}
+    </section>
+    <h2 class="section-title">${esc(t('landing.stepsTitle'))}</h2>
+    <section class="grid grid-3">
+        ${steps.map(([n, title, body]) => `<div class="card step-card"><div class="step-num">${n}</div><h3>${esc(title)}</h3><p>${esc(body)}</p></div>`).join('')}
+    </section>
+    <section class="grid grid-3" style="margin-top:14px">
+        ${feats
+            .map(
+                ([iconName, title, body]) => `<div class="card feat-card"><div class="feat-icon">${icon(iconName, 30)}</div><h3>${esc(title)}</h3><p>${esc(body)}</p></div>`,
+            )
+            .join('')}
+    </section>
+    <section class="card vip-banner">
+        <h2 class="card-title">${esc(t('landing.vipTeaserT'))}</h2>
+        <p class="page-sub">${esc(t('landing.vipTeaserD'))}</p>
+        <a class="btn" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}</a>
+    </section>
+    <section class="cta-bottom">
+        <h2>${esc(t('landing.ctaBottomT'))}</h2>
+        <p>${esc(t('landing.ctaBottomD'))}</p>
+        <a class="btn btn-primary btn-lg" href="${ctaHref}">${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</a>
+    </section>`;
+    res.send(layout(req, { title: t('meta.tagline'), content, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+function vipComparePage(req, res) {
+    const t = req.t;
+    const rows = FEATURE_MATRIX.map(
+        ({ key, tier }) => `<div class="matrix-row">
+            <span class="matrix-name">${esc(t(key))}</span>
+            ${tier === 'vip' ? badge(t('common.vip'), 'badge-vip') : badge(t('common.free'), 'badge-free')}
+        </div>`,
+    ).join('');
+    const content = `
+        <h1 class="page-title">${esc(t('vip.matrixTitle'))}</h1>
+        <p class="page-sub">${esc(t('landing.vipTeaserD'))}</p>
+        <div class="card">${rows}</div>
+        ${notice(t('vip.upgradeNote'), 'warn')}`;
+    res.send(layout(req, { title: t('vip.matrixTitle'), content, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function serversPage(req, res) {
+    const t = req.t;
+    const client = req.app.locals.botClient;
+    let guilds = [];
+    try {
+        guilds = await getManageableGuilds(req, client);
+    } catch {
+        guilds = [];
+    }
+    const rows = guilds
+        .map(
+            (g) => `<div class="guild-row">
+            ${guildIcon(g)}
+            <div class="row-grow">
+                <div class="row-title">${esc(g.name)}</div>
+                <div class="row-sub">${g.botPresent ? '' : esc(t('auth.botMissing'))}</div>
+            </div>
+            ${
+                g.botPresent
+                    ? `<a class="btn btn-primary btn-sm" href="/dashboard/${g.id}">${esc(t('servers.manage'))}</a>`
+                    : `<a class="btn btn-sm" href="${esc(botInviteUrl(req))}" rel="noopener">${esc(t('auth.inviteBot'))}</a>`
+            }
+        </div>`,
+        )
+        .join('');
+    const content = `
+        <h1 class="page-title">${esc(t('servers.title'))}</h1>
+        <p class="page-sub">${esc(t('servers.subtitle'))}</p>
+        ${rows || notice(t('servers.empty'))}`;
+    res.send(layout(req, { title: t('servers.title'), content, active: 'servers', user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function overviewPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const dbStatus = client.db?.getStatus?.() || { isDegraded: true, connectionType: 'none' };
+    const vip = await getVipStatus(client, guild.id);
+    const online = typeof client.isReady === 'function' ? client.isReady() : true;
+    const ping = client.ws?.ping ?? '—';
+    const stats = `
+    <div class="grid grid-stats">
+        ${statCard(t('overview.botStatus'), online ? t('overview.online') : '—', dbStatus.isDegraded ? t('overview.degraded') : '')}
+        ${statCard(t('overview.memberCount'), guild.memberCount ?? '—')}
+        ${statCard(t('common.ping'), ping === '—' ? '—' : `${Math.round(ping)} ${t('common.ms')}`)}
+        ${statCard(t('common.uptime'), formatUptime(process.uptime()))}
+    </div>`;
+    const vipRow = vip.active
+        ? badge(t('vip.active'), 'badge-vip')
+        : `<a href="/dashboard/${guild.id}/vip">${badge(t('vip.inactive'), 'badge-free')}</a>`;
+    const content = `
+        <div class="guild-row">
+            ${guildIcon(guild, 56)}
+            <div class="row-grow">
+                <div class="row-title">${esc(guild.name)}</div>
+                <div class="row-sub">${esc(t('overview.guildId'))}: ${esc(guild.id)}</div>
+            </div>
+            ${vipRow}
+        </div>
+        ${stats}
+        <div class="card" style="margin-top:14px">
+            <h2 class="card-title">${esc(t('overview.dbMode'))}</h2>
+            <p class="page-sub" style="margin:0">${esc(dbStatus.connectionType || '—')}${dbStatus.isDegraded ? ` — ${esc(t('overview.degraded'))}` : ''}</p>
+        </div>`;
+    res.send(layout(req, { title: t('overview.title'), content, active: 'overview', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+export async function getEmbedColor(client, guildId) {
+    return (await getGuildLook(client, guildId)).color || '#3b82f6';
+}
+
+async function settingsPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const config = await getGuildConfig(client, guild.id);
+    const wc = await getWelcomeConfig(client, guild.id);
+    const embedColor = await getEmbedColor(client, guild.id);
+    const botLang = (await getGuildLook(client, guild.id)).lang || 'ar';
+    const saved = req.query.saved === '1';
+    const content = `
+        <h1 class="page-title">${esc(t('settings.title'))}</h1>
+        ${saved ? notice(t('common.saved'), 'good') : ''}
+        <div class="card">
+        <form method="post" action="/dashboard/${guild.id}/settings">
+            ${formField({ label: t('settings.prefix'), hint: t('settings.prefixHint'), input: textInput('prefix', config.prefix || '!', 'maxlength="5"') })}
+            ${formField({ label: t('settings.modRole'), input: roleSelect('modRole', config.modRole || '', guild, t) })}
+            ${formField({ label: t('settings.adminRole'), input: roleSelect('adminRole', config.adminRole || '', guild, t) })}
+            ${formField({ label: t('settings.logChannel'), input: channelSelect('auditChannel', config.logging?.channels?.audit || '', guild, t) })}
+            <h2 class="card-title" style="margin-top:22px">${esc(t('settings.botLang'))}</h2>
+            <select class="input" name="botLang"><option value="ar" ${botLang === 'ar' ? 'selected' : ''}>العربية</option><option value="en" ${botLang === 'en' ? 'selected' : ''}>English</option></select>
+            <p class="page-sub">${esc(t('settings.botLangHint'))}</p>
+            <h2 class="card-title" style="margin-top:22px">${esc(t('settings.embedColor'))}</h2>
+            <p class="page-sub">${esc(t('settings.embedColorHint'))}</p>
+            <input class="input input-color" type="color" id="defColor" name="embedColor" value="${esc(embedColor)}">
+            <div class="embed-preview" id="defPrev" style="--prev:${esc(embedColor)}"><div><div class="ep-title">${esc(t('settings.prevTitle'))}</div><div class="ep-desc">${esc(t('settings.prevDesc'))}</div></div></div>
+            <script>document.getElementById('defColor').addEventListener('input',function(e){document.getElementById('defPrev').style.setProperty('--prev',e.target.value)})</script>
+            <h2 class="card-title" style="margin-top:22px">${esc(t('settings.autoRole'))}</h2>
+            ${formField({ label: t('settings.userRoles'), hint: t('settings.userRolesHint'), input: roleSelect('userRoles', wc.roleIds || [], guild, t, { multiple: true }) })}
+            ${formField({ label: t('settings.botRoles'), hint: t('settings.botRolesHint'), input: roleSelect('botRoles', wc.botRoleIds || [], guild, t, { multiple: true }) })}
+            <div class="note-box"><strong>${esc(t('settings.importantNote'))}</strong> ${esc(t('settings.roleNote'))}</div>
+            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
+        </form>
+        </div>`;
+    res.send(layout(req, { title: t('settings.title'), content, active: 'settings', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function settingsSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const { prefix, modRole, adminRole, auditChannel } = req.body || {};
+    try {
+        const b = req.body || {};
+        const ids = (v) => [].concat(v || []).map(String).filter((id) => guild.roles?.cache?.has(id));
+        const color = /^#[0-9a-fA-F]{6}$/.test(String(b.embedColor || '')) ? String(b.embedColor) : '#3b82f6';
+        await setGuildLook(client, guild.id, { color, lang: b.botLang === 'en' ? 'en' : 'ar' });
+        const wcur = await getWelcomeConfig(client, guild.id);
+        await saveWelcomeConfig(client, guild.id, { ...wcur, roleIds: ids(b.userRoles), botRoleIds: ids(b.botRoles) });
+        await patchGuildConfig(client, guild.id, {
+            prefix: String(prefix || '!').slice(0, 5),
+            modRole: modRole || null,
+            adminRole: adminRole || null,
+            logging: { channels: { audit: auditChannel || null } },
+        });
+        res.redirect(`/dashboard/${guild.id}/settings?saved=1`);
+    } catch {
+        res.redirect(`/dashboard/${guild.id}/settings?saved=0`);
+    }
+}
+
+
+// ---------- send a message / embed to a chosen channel ----------
+
+async function sendPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { guild, client } = ctx;
+    const sendColor = await getEmbedColor(client, guild.id);
+    const t = req.t;
+    let stickers = [];
+    try { stickers = [...((await guild.stickers?.fetch?.()) || guild.stickers?.cache || new Map()).values()].filter((x) => x.available !== false).slice(0, 60); } catch { stickers = [...(guild.stickers?.cache?.values?.() || [])]; }
+    const status = req.query.sent;
+    const msg = status === '1' ? notice(t('send.ok'), 'good') : status === '0' ? notice(t('send.fail'), 'bad') : status === 'perm' ? notice(t('send.noPerm'), 'bad') : '';
+    const content = `
+        <h1 class="page-title">${esc(t('send.title'))}</h1>
+        <p class="page-sub">${esc(t('send.sub'))}</p>
+        ${msg}
+        <div class="card">
+            <h2 class="card-title">${esc(t('templates.msgTitle'))}</h2>
+            <div class="tpl-chips">${MESSAGE_TEMPLATES.map((m) => `<button type="button" class="btn btn-sm btn-ghost" data-tpl="${esc(m.id)}">${esc(m[req.locale === 'en' ? 'en' : 'ar'].name)}</button>`).join('')}</div>
+            <script type="application/json" id="tplData">${JSON.stringify(MESSAGE_TEMPLATES.map((m) => ({ id: m.id, color: m.color, t: m[req.locale === 'en' ? 'en' : 'ar'] }))).replace(/</g, '\\u003c')}</script>
+        </div>
+        <div class="card">
+            <h2 class="card-title">${esc(t('send.preview'))}</h2>
+            <div class="dc-embed" id="dcEmbed" style="border-inline-start:4px solid ${esc(sendColor)}">
+                <div class="dc-main">
+                    <div class="dc-title" id="pvTitle"></div>
+                    <div class="dc-desc" id="pvBody"></div>
+                </div>
+                <img class="dc-thumb" id="pvThumb" alt="" hidden>
+                <img class="dc-big" id="pvImage" alt="" hidden>
+                <div class="dc-foot"><img id="pvFootIcon" alt="" hidden><span id="pvFooter"></span></div>
+            </div>
+        </div>
+        <style>
+        .dc-embed{background:#2b2d31;border-radius:8px;padding:12px 14px;max-width:520px;display:grid;grid-template-columns:1fr auto;gap:8px 12px;color:#dbdee1;font-size:14px}
+        .dc-main{min-width:0}.dc-title{font-weight:700;color:#fff;font-size:16px;margin-bottom:4px;white-space:pre-wrap;word-break:break-word}
+        .dc-desc{white-space:pre-wrap;word-break:break-word}
+        .dc-thumb{width:72px;height:72px;object-fit:cover;border-radius:6px;grid-column:2;grid-row:1}
+        .dc-big{grid-column:1/-1;width:100%;border-radius:6px;max-height:320px;object-fit:cover}
+        .dc-foot{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:12px;color:#b5bac1}
+        .dc-foot img{width:20px;height:20px;border-radius:50%;object-fit:cover}
+        .sd-stickers{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+        .sd-st{display:flex;flex-direction:column;align-items:center;gap:4px;width:84px;padding:6px;border:1px solid rgba(255,255,255,.12);border-radius:10px;cursor:pointer;font-size:11px;text-align:center}
+        .sd-st img{width:64px;height:64px;object-fit:contain}
+        .sd-st:has(input:checked){border-color:#3b82f6;background:rgba(59,130,246,.15)}
+        .sd-st input{position:absolute;opacity:0;pointer-events:none}
+        </style>
+        <div class="card">
+            <form method="post" action="/dashboard/${guild.id}/send" id="sendForm">
+                ${formField({ label: t('send.channel'), input: channelSelect('channelId', '', guild, t) })}
+                ${formField({ label: t('send.text'), input: `<textarea class="input" name="text" rows="4" maxlength="2000"></textarea>` })}
+                <h2 class="card-title" style="margin-top:8px">${esc(t('send.embedSection'))} <span class="muted-inline">${esc(t('common.optional'))}</span></h2>
+                ${formField({ label: t('welcome.embedTitle'), input: textInput('embedTitle', '', 'maxlength="256"') })}
+                ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="embedBody" rows="4" maxlength="4000"></textarea>` })}
+                ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="${esc(sendColor)}">` })}
+                <div class="field"><span class="field-label">${esc(t('send.thumbFile'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    <input type="file" data-pick="embedThumb" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
+                    <input type="hidden" name="embedThumb" id="sd_embedThumb" value="">
+                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedThumb" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
+                    <span class="muted-inline">${esc(t('send.thumbHint'))}</span>
+                </div>
+                <div class="field"><span class="field-label">${esc(t('send.imageFile'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    <input type="file" data-pick="embedData" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
+                    <input type="hidden" name="embedData" id="sd_embedData" value="">
+                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedData" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
+                    <span class="muted-inline">${esc(t('send.imageHint'))}</span>
+                </div>
+                ${formField({ label: t('send.footerText'), input: textInput('embedFooter', guild.name || '', 'maxlength="200"') })}
+                <div class="field"><span class="field-label">${esc(t('send.footerIcon'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    <input type="file" data-pick="embedFooterIcon" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
+                    <input type="hidden" name="embedFooterIcon" id="sd_embedFooterIcon" value="">
+                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedFooterIcon" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
+                    <span class="muted-inline">${esc(t('send.footerIconHint'))}</span>
+                </div>
+                <div class="field"><span class="field-label">${esc(t('send.stickers'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
+                    ${stickers.length ? `<div class="sd-stickers">${stickers.map((x) => `<label class="sd-st"><input type="checkbox" name="stickerIds" value="${esc(x.id)}"><img src="${esc(x.url)}" alt="${esc(x.name)}" loading="lazy"><span>${esc(x.name)}</span></label>`).join('')}</div>` : `<span class="muted-inline">${esc(t('send.noStickers'))}</span>`}
+                    <span class="muted-inline">${esc(t('send.stickersHint'))}</span>
+                </div>
+                <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('send.btn'))}</button></div>
+            </form>
+        </div>
+        <script>
+        (function(){var d=JSON.parse(document.getElementById('tplData').textContent);document.querySelectorAll('[data-tpl]').forEach(function(b){b.addEventListener('click',function(){
+        var m=d.filter(function(x){return x.id===b.dataset.tpl})[0];if(!m)return;var f=document.getElementById('sendForm');
+        f.elements.embedTitle.value=m.t.title;f.elements.embedBody.value=m.t.body;f.elements.embedColor.value=m.color;f.elements.embedBody.scrollIntoView({block:'center'});});});})();
+        (function(){var F=document.getElementById('sendForm');
+        var cfg={embedThumb:{max:256,type:'image/png',prev:'pvThumb'},embedData:{max:1600,type:'image/jpeg',prev:'pvImage'},embedFooterIcon:{max:128,type:'image/png',prev:'pvFootIcon'}};
+        function $(i){return document.getElementById(i)}
+        function render(){var ti=F.elements.embedTitle.value,bo=F.elements.embedBody.value,ft=F.elements.embedFooter.value;
+        $('pvTitle').textContent=ti;$('pvTitle').style.display=ti?'':'none';$('pvBody').textContent=bo;$('pvBody').style.display=bo?'':'none';
+        $('pvFooter').textContent=ft;$('dcEmbed').style.borderInlineStartColor=F.elements.embedColor.value;
+        $('pvFootIcon').hidden=!F.elements.embedFooterIcon.value;
+        Object.keys(cfg).forEach(function(k){var v=F.elements[k].value,e=$(cfg[k].prev);if(v){e.src=v;e.hidden=false;}else{e.hidden=true;}});
+        document.querySelectorAll('[data-clear]').forEach(function(c){c.hidden=!F.elements[c.dataset.clear].value;});}
+        F.addEventListener('change',function(e){if(e.target.name==='stickerIds'&&F.querySelectorAll('input[name=stickerIds]:checked').length>3){e.target.checked=false;}});
+        F.addEventListener('input',render);
+        document.querySelectorAll('[data-tpl]').forEach(function(b){b.addEventListener('click',function(){setTimeout(render,0)})});
+        document.querySelectorAll('[data-clear]').forEach(function(c){c.addEventListener('click',function(){var k=c.dataset.clear;F.elements[k].value='';F.querySelector('[data-pick='+k+']').value='';render();});});
+        document.querySelectorAll('[data-pick]').forEach(function(f){var k=f.dataset.pick,o=cfg[k];f.addEventListener('change',function(){var file=f.files[0];if(!file){F.elements[k].value='';render();return;}
+        var img=new Image(),u=URL.createObjectURL(file);img.onerror=function(){F.elements[k].value='';f.value='';render();alert('Unsupported image');};
+        img.onload=function(){var sc=Math.min(1,o.max/Math.max(img.width,img.height)),w=Math.round(img.width*sc),h=Math.round(img.height*sc);
+        var cv=document.createElement('canvas');cv.width=w;cv.height=h;var x=cv.getContext('2d');
+        if(o.type==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,w,h);}
+        x.drawImage(img,0,0,w,h);var out=cv.toDataURL(o.type,0.85),q=0.85;
+        while(o.type==='image/jpeg'&&out.length>3000000&&q>0.4){q-=0.15;out=cv.toDataURL(o.type,q);}
+        F.elements[k].value=out;URL.revokeObjectURL(u);render();};img.src=u;});});
+        render();})();
+        </script>`;
+    res.send(layout(req, { title: t('send.title'), content, active: 'send', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function sendPost(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const b = req.body || {};
+    const base = `/dashboard/${guild.id}/send`;
+    try {
+        const channel = guild.channels?.cache?.get(String(b.channelId || ''));
+        if (!channel || ![0, 5].includes(channel.type)) return res.redirect(`${base}?sent=0`);
+        const me = guild.members?.me;
+        const perms = me ? channel.permissionsFor(me) : null;
+        if (perms && !(perms.has('ViewChannel') && perms.has('SendMessages'))) return res.redirect(`${base}?sent=perm`);
+        const text = String(b.text || '').slice(0, 2000);
+        const title = String(b.embedTitle || '').slice(0, 256);
+        const body = String(b.embedBody || '').slice(0, 4000);
+        const pickImg = (v, name, kind) => {
+            const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(String(v || ''));
+            if (!m || m[2].length > 4000000) return null;
+            const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+            return { attachment: Buffer.from(m[2], 'base64'), name: `${name}.${ext}` };
+        };
+        const fBig = pickImg(b.embedData, 'image');
+        const fThumb = pickImg(b.embedThumb, 'thumb');
+        const fIcon = pickImg(b.embedFooterIcon, 'footer');
+        const footerText = String(b.embedFooter || '').trim().slice(0, 2048);
+        if (b.stickerIds) await guild.stickers?.fetch?.().catch(() => {});
+        const wantSt = [].concat(b.stickerIds || []).map(String);
+        const stickerIds = wantSt.filter((id) => guild.stickers?.cache?.has(id)).slice(0, 3);
+        const payload = { allowedMentions: { parse: [] } };
+        if (stickerIds.length) payload.stickers = stickerIds;
+        payload.files = [fBig, fThumb, fIcon].filter(Boolean);
+        if (text) payload.content = text;
+        if (title || body || fBig || fThumb) {
+            const embed = {};
+            if (title) embed.title = title;
+            if (body) embed.description = body;
+            if (/^#[0-9a-fA-F]{6}$/.test(String(b.embedColor || ''))) embed.color = parseInt(String(b.embedColor).slice(1), 16);
+            if (fBig) embed.image = { url: `attachment://${fBig.name}` };
+            if (fThumb) embed.thumbnail = { url: `attachment://${fThumb.name}` };
+            if (footerText) {
+                embed.footer = { text: footerText };
+                if (fIcon) embed.footer.icon_url = `attachment://${fIcon.name}`;
+                else { const gi = guild.iconURL?.({ extension: 'png', size: 64 }) || client.user?.displayAvatarURL?.({ extension: 'png', size: 64 }); if (gi) embed.footer.icon_url = gi; }
+            }
+            payload.embeds = [embed];
+        }
+        if (!payload.content && !payload.embeds && !payload.stickers) return res.redirect(`${base}?sent=0`);
+        if (!payload.embeds) delete payload.files;
+        await channel.send(payload);
+        res.redirect(`${base}?sent=1`);
+    } catch (err) {
+        req.app.locals.logger?.warn?.('dashboard send failed', { error: err?.message });
+        res.redirect(`${base}?sent=0`);
+    }
+}
+
+async function roomsPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const vipStatus = await getVipStatus(client, guild.id);
+    const unlocked = hasVipAccess(req, vipStatus);
+    const cfg = await getJoinToCreateConfig(client, guild.id);
+    const saved = req.query.saved === '1';
+    const voice = [...(guild.channels?.cache?.values() || [])].filter((c) => [2, 13].includes(c.type)).sort((a, b) => a.rawPosition - b.rawPosition);
+    const trig = new Set(cfg.triggerChannels || []);
+    const form = `<form method="post" action="/dashboard/${guild.id}/rooms">
+        ${checkField('enabled', t('rooms.enabled'), !!cfg.enabled)}
+        ${formField({ label: t('rooms.triggers'), input: channelSelect('triggers', [...trig], guild, t, { voice: true, multiple: true }) })}
+        ${formField({ label: t('rooms.template'), hint: t('rooms.templateHint'), input: textInput('template', cfg.channelNameTemplate || "{username}'s Room") })}
+        ${formField({ label: t('rooms.limit'), input: textInput('userLimit', String(cfg.userLimit || 0), 'inputmode="numeric"') })}
+        ${formField({ label: t('rooms.bitrate'), input: textInput('bitrate', String(Math.round((cfg.bitrate || 64000) / 1000)), 'inputmode="numeric"') })}
+        ${checkField('panelEnabled', t('rooms.panel'), cfg.panelEnabled !== false)}
+        <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
+    </form>`;
+    const content = `
+        <h1 class="page-title">${esc(t('rooms.title'))}</h1>
+        <p class="page-sub">${esc(t('rooms.sub'))}</p>
+        ${saved ? notice(t('common.saved'), 'good') : ''}
+        <div class="card">${unlocked ? form : notice(t('rooms.vipOnly'), 'warn')}</div>`;
+    res.send(layout(req, { title: t('rooms.title'), content, active: 'rooms', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function roomsSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const vipStatus = await getVipStatus(client, guild.id);
+    if (!hasVipAccess(req, vipStatus)) return res.redirect(`/dashboard/${guild.id}/rooms`);
+    const b = req.body || {};
+    const raw = [].concat(b.triggers || []);
+    const triggers = raw.filter((id) => guild.channels?.cache?.get(String(id))?.type === 2 || guild.channels?.cache?.get(String(id))?.type === 13).map(String);
+    const clampInt = (v, lo, hi, d) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+    await saveJoinToCreateConfig(client, guild.id, {
+        enabled: b.enabled === 'on',
+        triggerChannels: triggers,
+        channelNameTemplate: String(b.template || "{username}'s Room").slice(0, 100),
+        userLimit: clampInt(b.userLimit, 0, 99, 0),
+        bitrate: clampInt(b.bitrate, 8, 384, 64) * 1000,
+        panelEnabled: b.panelEnabled === 'on',
+    });
+    res.redirect(`/dashboard/${guild.id}/rooms?saved=1`);
+}
+
+// ---------- tournament registration ----------
+
+async function tournamentsPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const list = await loadTournaments(client, guild.id);
+    const q = req.query || {};
+    const msg = q.ok === '1' ? notice(t('common.saved'), 'good') : q.ok === '0' ? notice(t('tour.failed'), 'warn') : '';
+    const cards = list.map((x) => `<div class="card">
+        <h2 class="card-title">${esc(x.title)} ${x.open ? badge(t('tour.open'), 'badge-vip') : badge(t('tour.closed'), 'badge-free')}</h2>
+        <p class="page-sub">${esc(t('tour.entries'))}: ${x.entries.length}${x.max ? ' / ' + x.max : ''}</p>
+        <div class="form-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <form method="post" action="/dashboard/${guild.id}/tournaments/${esc(x.id)}/toggle"><button class="btn btn-sm" type="submit">${esc(x.open ? t('tour.close') : t('tour.reopen'))}</button></form>
+            <a class="btn btn-sm" href="/dashboard/${guild.id}/tournaments/${esc(x.id)}.csv">${esc(t('tour.csv'))}</a>
+            <form method="post" action="/dashboard/${guild.id}/tournaments/${esc(x.id)}/delete" onsubmit="return confirm('${esc(t('tour.confirmDelete'))}')"><button class="btn btn-sm" type="submit">${esc(t('tour.delete'))}</button></form>
+        </div>
+        ${x.entries.length ? `<div style="overflow-x:auto;margin-top:12px"><table class="tbl"><thead><tr><th>#</th><th>UID</th><th>${esc(t('tour.country'))}</th>${(x.extras || []).map((e) => `<th>${esc(e)}</th>`).join('')}<th>Discord</th><th>${esc(t('tour.shot'))}</th></tr></thead><tbody>${x.entries.map((e, i) => `<tr><td>${i + 1}</td><td dir="ltr">${esc(e.uid)}</td><td>${esc(countryLabel(e.country, req.locale))}</td>${(x.extras || []).map((_, k) => `<td>${esc(e.extras?.[k] || '')}</td>`).join('')}<td dir="ltr">${esc(e.tag)}</td><td>${e.image ? `<a href="${esc(e.image)}" target="_blank" rel="noopener">${esc(t('tour.view'))}</a>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    </div>`).join('');
+    const content = `
+        <h1 class="page-title">${esc(t('tour.title'))}</h1>
+        <p class="page-sub">${esc(t('tour.sub'))}</p>
+        ${msg}
+        <div class="card"><h2 class="card-title">${esc(t('tour.create'))}</h2>
+        <form method="post" action="/dashboard/${guild.id}/tournaments">
+            ${formField({ label: t('tour.ttitle'), input: textInput('title', '', 'maxlength="100" required') })}
+            ${formField({ label: t('tour.desc'), input: `<textarea class="input" name="description" rows="3" maxlength="1500"></textarea>` })}
+            ${formField({ label: t('tour.announceCh'), input: channelSelect('announceChannelId', '', guild, t) })}
+            ${formField({ label: t('tour.entriesCh'), input: channelSelect('entriesChannelId', '', guild, t) })}
+            ${formField({ label: t('tour.max'), hint: t('tour.maxHint'), input: textInput('max', '0', 'inputmode="numeric"') })}
+            ${formField({ label: t('tour.extra1'), input: textInput('extra1', '', 'maxlength="45"') })}
+            ${formField({ label: t('tour.extra2'), input: textInput('extra2', '', 'maxlength="45"') })}
+            <p class="page-sub">${esc(t('tour.privacy'))}</p>
+            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('tour.publish'))}</button></div>
+        </form></div>
+        ${cards}`;
+    res.send(layout(req, { title: t('tour.title'), content, active: 'tournaments', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function tournamentCreate(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `/dashboard/${guild.id}/tournaments`;
+    try {
+        const b = req.body || {};
+        const list = await loadTournaments(client, guild.id);
+        const ann = guild.channels?.cache?.get(String(b.announceChannelId || ''));
+        const ent = guild.channels?.cache?.get(String(b.entriesChannelId || ''));
+        const title = String(b.title || '').trim().slice(0, 100);
+        if (!title || !ann || !ent || ![0, 5].includes(ann.type) || ![0, 5].includes(ent.type) || list.length >= 25) return res.redirect(`${base}?ok=0`);
+        const me = guild.members?.me;
+        for (const c of [ann, ent]) {
+            const p = me ? c.permissionsFor(me) : null;
+            if (p && !(p.has('ViewChannel') && p.has('SendMessages') && p.has('EmbedLinks'))) return res.redirect(`${base}?ok=0`);
+        }
+        const max = Math.max(0, Math.min(100000, parseInt(b.max, 10) || 0));
+        const extras = [b.extra1, b.extra2].map((x) => String(x || '').trim().slice(0, 45)).filter(Boolean);
+        const tour = { id: newId(), title, description: String(b.description || '').slice(0, 1500), entriesChannelId: ent.id, announceChannelId: ann.id, max, extras, open: true, createdAt: Date.now(), entries: [] };
+        const look = await getGuildLook(client, guild.id);
+        const msg = await ann.send(announcement(tour, look.lang));
+        tour.messageId = msg.id;
+        list.push(tour);
+        await saveTournaments(client, guild.id, list);
+        res.redirect(`${base}?ok=1`);
+    } catch (e) {
+        req.app.locals.logger?.warn?.('tournament create failed', { error: e?.message });
+        res.redirect(`${base}?ok=0`);
+    }
+}
+
+async function tournamentAction(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `/dashboard/${guild.id}/tournaments`;
+    const list = await loadTournaments(client, guild.id);
+    const i = list.findIndex((x) => x.id === req.params.tid);
+    if (i < 0) return res.redirect(`${base}?ok=0`);
+    if (req.params.action === 'toggle') list[i].open = !list[i].open;
+    else if (req.params.action === 'delete') {
+        const x = list[i];
+        try { const ch = guild.channels.cache.get(x.announceChannelId); const m = await ch?.messages.fetch(x.messageId); await m?.delete(); } catch { /* ignore */ }
+        list.splice(i, 1);
+    } else return res.redirect(`${base}?ok=0`);
+    await saveTournaments(client, guild.id, list);
+    res.redirect(`${base}?ok=1`);
+}
+
+async function tournamentCsv(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const list = await loadTournaments(client, guild.id);
+    const x = list.find((y) => y.id === req.params.tid);
+    if (!x) return res.status(404).send('Not found');
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="entries-${x.id}.csv"`);
+    res.set('Cache-Control', 'no-store');
+    res.send(toCsv(x));
+}
+
+function checkField(name, label, checked) {
+    return `<label class="field" style="display:flex;align-items:center;gap:10px;min-height:48px">
+        <input type="checkbox" name="${esc(name)}" ${checked ? 'checked' : ''} style="width:22px;height:22px">
+        <span class="field-label" style="margin:0">${esc(label)}</span>
+    </label>`;
+}
+
+async function welcomePage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const config = await getGuildConfig(client, guild.id);
+    const wc = await getWelcomeConfig(client, guild.id);
+    const embed = wc.welcomeEmbed || {};
+    const saved = req.query.saved === '1';
+
+    const iconUrl = guild.icon
+        ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=128`
+        : '';
+
+    const thumbMode = embed.thumbnail === 'server' || embed.thumbnail === 'none' ? embed.thumbnail : 'user';
+    const thumbSelect = `<select class="input" name="thumbnail">
+        <option value="user" ${thumbMode === 'user' ? 'selected' : ''}>${esc(t('welcome.thumbUser'))}</option>
+        <option value="server" ${thumbMode === 'server' ? 'selected' : ''}>${esc(t('welcome.thumbServer'))}</option>
+        <option value="none" ${thumbMode === 'none' ? 'selected' : ''}>${esc(t('welcome.thumbNone'))}</option>
+    </select>`;
+
+    const colorValue = typeof embed.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(embed.color) ? embed.color : '#3ddc97';
+
+    const content = `
+        <h1 class="page-title">${esc(t('welcome.title'))}</h1>
+        ${saved ? notice(t('common.saved'), 'good') : ''}
+        <div class="welcome-editor">
+        <div class="card">
+        <form id="welcome-form" method="post" action="/dashboard/${guild.id}/welcome">
+            ${checkField('enabled', t('welcome.enable'), wc.enabled)}
+            ${formField({ label: t('welcome.channel'), input: channelSelect('channelId', wc.channelId || config.welcomeChannel || '', guild, t) })}
+            ${formField({ label: t('welcome.embedTitle'), input: textInput('embedTitle', embed.title || '', 'maxlength="256"') })}
+            ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="embedBody" rows="5">${esc(embed.description || wc.welcomeMessage || '')}</textarea>` })}
+            ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="${esc(colorValue)}">` })}
+            ${formField({ label: t('welcome.embedThumb'), input: thumbSelect })}
+            ${formField({ label: t('welcome.embedImage'), hint: t('common.optional'), input: textInput('embedImage', wc.welcomeImage || embed.image?.url || '', 'inputmode="url" dir="ltr"') })}
+            ${formField({ label: t('welcome.embedFooter'), input: textInput('embedFooter', embed.footer || '', 'maxlength="2048"') })}
+            ${formField({ label: t('welcome.outsideLabel'), hint: t('welcome.outsideHint'), input: textInput('contentOutside', wc.contentOutside || '', 'maxlength="500"') })}
+            ${checkField('welcomePing', t('welcome.pingLabel'), wc.welcomePing)}
+            ${checkField('showFields', t('welcome.showFields'), embed.showFields !== false)}
+            ${formField({ label: t('welcome.autoRole'), input: roleSelect('autoRole', (wc.roleIds || [])[0] || config.autoRole || '', guild, t) })}
+            ${checkField('dmOnClose', t('welcome.dmOnClose'), config.dmOnClose)}
+            <p class="page-sub" style="font-size:13px">${esc(t('welcome.placeholders'))}</p>
+            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
+        </form>
+        </div>
+        <div class="card welcome-preview-card">
+            <h2 class="card-title">${esc(t('welcome.preview'))}</h2>
+            <div id="welcome-preview"
+                 data-server-name="${esc(guild.name)}"
+                 data-member-count="${esc(guild.memberCount ?? '1284')}"
+                 data-icon-url="${esc(iconUrl)}"
+                 data-today="${esc(t('welcome.previewToday'))}"></div>
+        </div>
+        </div>
+        <script src="/static/welcome.js?v=${Date.now().toString(36)}"></script>`;
+    res.send(layout(req, { title: t('welcome.title'), content, active: 'welcome', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function welcomeSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const b = req.body || {};
+    try {
+        const current = await getWelcomeConfig(client, guild.id);
+        const merged = {
+            ...current,
+            enabled: b.enabled === 'on',
+            channelId: String(b.channelId || '').trim() || null,
+            welcomeMessage: String(b.embedBody || '').slice(0, 2000),
+            welcomePing: b.welcomePing === 'on',
+            contentOutside: String(b.contentOutside || '').slice(0, 500),
+            welcomeImage: String(b.embedImage || '').trim() || null,
+            welcomeEmbed: {
+                ...(current.welcomeEmbed || {}),
+                title: String(b.embedTitle || '').slice(0, 256),
+                description: String(b.embedBody || '').slice(0, 2000),
+                color: String(b.embedColor || '#3ddc97'),
+                thumbnail: ['user', 'server', 'none'].includes(b.thumbnail) ? b.thumbnail : 'user',
+                footer: String(b.embedFooter || '').slice(0, 2048),
+                showFields: b.showFields === 'on',
+            },
+        };
+        await saveWelcomeConfig(client, guild.id, merged);
+        await patchGuildConfig(client, guild.id, {
+            welcomeChannel: merged.channelId,
+            dmOnClose: b.dmOnClose === 'on',
+        });
+        res.redirect(`/dashboard/${guild.id}/welcome?saved=1`);
+    } catch (error) {
+        req.app.locals.logger?.warn?.('welcome save failed', { error: String(error) });
+        res.redirect(`/dashboard/${guild.id}/welcome?saved=0`);
+    }
+}
+
+async function moderationPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const vipStatus = await getVipStatus(client, guild.id);
+    const unlocked = hasVipAccess(req, vipStatus);
+
+    let cases = [];
+    try {
+        cases = (await getModerationCases(guild.id, { limit: 50 })) || [];
+    } catch {
+        cases = [];
+    }
+    if (!cases.length) {
+        cases = (await safeGet(client, `moderation_cases_list_${guild.id}`, [])) || [];
+    }
+
+    const rows = cases
+        .slice(0, 50)
+        .map((c) => {
+            const type = c.type || c.action || '—';
+            const user = c.userTag || c.targetTag || c.userId || c.targetId || '—';
+            const reason = c.reason || '—';
+            const date = formatDate(c.timestamp || c.createdAt || c.date, req.locale);
+            return `<tr><td>#${esc(c.caseId ?? c.id ?? '—')}</td><td>${esc(type)}</td><td>${esc(user)}</td><td>${esc(reason)}</td><td>${esc(date)}</td></tr>`;
+        })
+        .join('');
+
+    const config = await getGuildConfig(client, guild.id);
+    const disabledCommands = Object.keys(config.disabledCommands || {}).join(', ');
+    const disabledCategories = Object.keys(config.disabledCategories || {}).join(', ');
+
+    const content = `
+        <h1 class="page-title">${esc(t('moderation.title'))}</h1>
+        ${unlocked ? '' : notice(t('moderation.lockedNote'), 'warn')}
+        <div class="card">
+            <h2 class="card-title">${esc(t('moderation.cases'))}</h2>
+            ${
+                cases.length
+                    ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>${esc(t('moderation.thCase'))}</th><th>${esc(t('moderation.thType'))}</th><th>${esc(t('moderation.thUser'))}</th><th>${esc(t('moderation.thReason'))}</th><th>${esc(t('moderation.thDate'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+                    : notice(t('moderation.noCases'))
+            }
+        </div>
+        <div class="card" style="margin-top:14px">
+            <h2 class="card-title">${esc(t('moderation.disabledTitle'))}</h2>
+            <p class="page-sub">${esc(t('moderation.disabledHint'))}</p>
+            <p><strong>${esc(t('moderation.disabledCommands'))}:</strong> ${esc(disabledCommands || t('common.none'))}</p>
+            <p><strong>${esc(t('moderation.disabledCategories'))}:</strong> ${esc(disabledCategories || t('common.none'))}</p>
+        </div>`;
+    res.send(layout(req, { title: t('moderation.title'), content, active: 'moderation', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function levelingPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+
+    const keys = await safeList(client, `guild:${guild.id}:leveling:users:`);
+    const entries = [];
+    for (const key of keys.slice(0, 200)) {
+        const data = await safeGet(client, key, null);
+        if (data && typeof data === 'object') {
+            entries.push({ id: key.split(':').pop(), xp: data.xp ?? 0, level: data.level ?? 1 });
+        }
+    }
+    entries.sort((a, b) => b.level - a.level || b.xp - a.xp);
+
+    const rows = entries
+        .slice(0, 25)
+        .map((e, i) => `<tr><td>${i + 1}</td><td>${esc(e.id)}</td><td>${esc(e.level)}</td><td>${esc(e.xp)}</td></tr>`)
+        .join('');
+
+    const content = `
+        <h1 class="page-title">${esc(t('leveling.title'))}</h1>
+        <div class="card">
+            <h2 class="card-title">${esc(t('leveling.leaderboard'))}</h2>
+            ${
+                entries.length
+                    ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>#</th><th>${esc(t('leveling.thUser'))}</th><th>${esc(t('leveling.thLevel'))}</th><th>${esc(t('leveling.thXp'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+                    : notice(t('leveling.noData'))
+            }
+        </div>
+        ${notice(t('leveling.configNote'))}`;
+    res.send(layout(req, { title: t('leveling.title'), content, active: 'leveling', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function economyPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+
+    const shop = client.config?.bot?.shop;
+    const items = Array.isArray(shop?.items) ? shop.items : [];
+    const coinIcon = icon('coin', 16);
+
+    const itemCards = items
+        .slice(0, 24)
+        .map(
+            (item) => `<div class="card feat-card">
+                <div class="feat-icon">${icon(hasIcon(item.icon) ? item.icon : 'cart', 28)}</div>
+                <h3>${esc(item.name || item.id)}</h3>
+                <p>${esc(item.description || '')}</p>
+                <p style="margin-top:8px"><strong>${esc(t('economy.price'))}:</strong> ${esc(item.price ?? '—')} ${coinIcon}</p>
+            </div>`,
+        )
+        .join('');
+
+    const keys = await safeList(client, `guild:${guild.id}:economy:`);
+    const balances = [];
+    for (const key of keys.slice(0, 200)) {
+        const data = await safeGet(client, key, null);
+        if (data && typeof data === 'object') {
+            balances.push({ id: key.split(':').pop(), total: (data.wallet ?? 0) + (data.bank ?? 0) });
+        }
+    }
+    balances.sort((a, b) => b.total - a.total);
+    const balanceRows = balances
+        .slice(0, 10)
+        .map((b, i) => `<tr><td>${i + 1}</td><td>${esc(b.id)}</td><td>${esc(b.total)} ${coinIcon}</td></tr>`)
+        .join('');
+
+    const content = `
+        <h1 class="page-title">${esc(t('economy.title'))}</h1>
+        <div class="card">
+            <h2 class="card-title">${esc(t('economy.topBalances'))}</h2>
+            ${
+                balances.length
+                    ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>#</th><th>${esc(t('leveling.thUser'))}</th><th>${esc(t('economy.wallet'))} + ${esc(t('economy.bank'))}</th></tr></thead><tbody>${balanceRows}</tbody></table></div>`
+                    : notice(t('economy.noData'))
+            }
+        </div>
+        <h2 class="page-title" style="font-size:19px;margin-top:22px">${esc(t('economy.shop'))}</h2>
+        <div class="grid grid-3">${itemCards || notice(t('common.none'))}</div>`;
+    res.send(layout(req, { title: t('economy.title'), content, active: 'economy', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function giveawaysPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+
+    // Giveaways live in the giveaways table / giveaway:* keys depending on storage path.
+    const keys = [
+        ...(await safeList(client, `guild:${guild.id}:giveaways`)),
+        ...(await safeList(client, `guild:${guild.id}:giveaway:`)),
+    ];
+    const giveaways = [];
+    for (const key of keys.slice(0, 50)) {
+        const data = await safeGet(client, key, null);
+        if (data && typeof data === 'object' && !data.ended) giveaways.push(data);
+    }
+
+    const cards = giveaways
+        .map(
+            (g) => `<div class="row-item">
+                <div class="row-grow">
+                    <div class="row-title">${icon('gift', 20)} ${esc(g.prize || '—')}</div>
+                    <div class="row-sub">${esc(t('giveaways.winners'))}: ${esc(g.winnerCount ?? g.winners ?? 1)} · ${esc(t('giveaways.endsAt'))}: ${esc(formatDate(g.endsAt || g.endAt, req.locale))}</div>
+                </div>
+            </div>`,
+        )
+        .join('');
+
+    const content = `
+        <h1 class="page-title">${esc(t('giveaways.title'))}</h1>
+        <div class="card">
+            <h2 class="card-title">${esc(t('giveaways.active'))}</h2>
+            ${cards || notice(t('giveaways.none'))}
+        </div>
+        ${notice(t('giveaways.manageNote'))}`;
+    res.send(layout(req, { title: t('giveaways.title'), content, active: 'giveaways', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function ticketsPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const config = await getGuildConfig(client, guild.id);
+    const vipStatus = await getVipStatus(client, guild.id);
+    const unlocked = hasVipAccess(req, vipStatus);
+    const panel = await loadPanel(client, guild.id);
+    const sv = req.query.saved;
+    const msg = sv === '1' ? notice(t('common.saved'), 'good') : sv === '0' ? notice(t('send.fail'), 'bad') : sv === 'pub' ? notice(t('tickets.published'), 'good') : sv === 'nopub' ? notice(t('tickets.publishFail'), 'bad') : sv === 'nochan' ? notice(t('tickets.needChannel'), 'bad') : '';
+    const types = panel.types || [];
+    const rows = [];
+    for (let i = 0; i < MAX_TYPES; i++) {
+        const ty = types[i] || {};
+        const filled = !!ty.label;
+        if (!filled && i > types.length + 1) continue;
+        rows.push(`<details class="tp-type" ${filled ? '' : (i === types.length ? 'open' : '')}>
+            <summary class="tp-sum">${esc(filled ? `${ty.emoji || ''} ${ty.label}`.trim() : t('tickets.newType'))}</summary>
+            <div class="tp-body">
+                <div class="tp-two">
+                    ${formField({ label: t('tickets.typeEmoji'), input: textInput(`t${i}_emoji`, ty.emoji || '', 'maxlength="64" dir="ltr"') })}
+                    ${formField({ label: t('tickets.typeName'), input: textInput(`t${i}_label`, ty.label || '', 'maxlength="80"') })}
+                </div>
+                ${formField({ label: t('tickets.typeDesc'), input: textInput(`t${i}_desc`, ty.description || '', 'maxlength="100"') })}
+                ${formField({ label: t('tickets.typeCategory'), hint: t('tickets.typeCategoryHint'), input: channelSelect(`t${i}_cat`, ty.categoryId || '', guild, t, { categories: true }) })}
+                ${formField({ label: t('tickets.typeRole'), input: roleSelect(`t${i}_role`, ty.staffRoleId || '', guild, t) })}
+                <p class="muted-inline">${esc(t('tickets.clearHint'))}</p>
+            </div>
+        </details>`);
+    }
+    const bannerNow = panel.bannerData || panel.bannerUrl || '';
+    const content = `
+        <h1 class="page-title">${esc(t('tickets.title'))}</h1>
+        <p class="page-sub">${esc(t('tickets.panelSub'))}</p>
+        ${msg}
+        <form method="post" action="/dashboard/${guild.id}/tickets/panel" id="tpForm">
+        <div class="card">
+            <h2 class="card-title">${esc(t('tickets.panelCard'))}</h2>
+            ${formField({ label: t('tickets.panelChannel'), input: channelSelect('channelId', panel.channelId || '', guild, t) })}
+            ${formField({ label: t('welcome.embedTitle'), input: textInput('title', panel.title || '', 'maxlength="256"') })}
+            ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="description" rows="5" maxlength="1500">${esc(panel.description || '')}</textarea>` })}
+            ${formField({ label: t('tickets.placeholder'), input: textInput('placeholder', panel.placeholder || '', 'maxlength="100"') })}
+            ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="color" value="${esc(panel.color || '#3b82f6')}">` })}
+            ${formField({ label: t('tickets.footer'), input: textInput('footer', panel.footer || '', 'maxlength="100"') })}
+            <div class="field"><span class="field-label">${esc(t('tickets.banner'))}</span>
+                ${bannerNow ? `<img class="tp-banner" id="tpPrev" src="${esc(bannerNow)}" alt="">` : `<img class="tp-banner" id="tpPrev" alt="" hidden>`}
+                <input type="file" id="tpFile" accept="image/png,image/jpeg,image/webp" class="input">
+                <input type="hidden" name="bannerData" id="tpData" value="">
+                <input class="input" style="margin-top:8px" name="bannerUrl" dir="ltr" inputmode="url" placeholder="https://" value="${esc(panel.bannerUrl || '')}">
+                <label class="tp-chk"><input type="checkbox" name="bannerClear" value="1"> <span>${esc(t('tickets.bannerClear'))}</span></label>
+                <span class="muted-inline">${esc(t('tickets.bannerHint'))}</span>
+            </div>
+        </div>
+        <div class="card">
+            <h2 class="card-title">${esc(t('tickets.types'))}</h2>
+            ${rows.join('')}
+        </div>
+        <div class="form-actions tp-actions">
+            <button class="btn btn-primary" type="submit" name="act" value="save">${esc(t('common.save'))}</button>
+            <button class="btn" type="submit" name="act" value="publish">${esc(t('tickets.publish'))}</button>
+        </div>
+        </form>
+        <div class="card">
+            <h2 class="card-title">${esc(t('tickets.settings'))}</h2>
+            <form method="post" action="/dashboard/${guild.id}/tickets">
+                ${formField({ label: t('tickets.lifecycleChannel'), input: channelSelect('lifecycleChannelId', config.ticketLogging?.lifecycleChannelId || '', guild, t) })}
+                ${
+                    unlocked
+                        ? formField({ label: t('tickets.transcriptChannel'), input: channelSelect('transcriptChannelId', config.ticketLogging?.transcriptChannelId || '', guild, t) })
+                        : `<div class="locked">${formField({ label: `${t('tickets.transcriptChannel')} (VIP)`, input: textInput('_locked', '', 'disabled') })}</div>`
+                }
+                <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
+            </form>
+        </div>
+        ${unlocked ? '' : notice(t('tickets.vipNote'), 'warn')}
+        <script>
+        (function(){var f=document.getElementById('tpFile');if(!f)return;f.addEventListener('change',function(){var file=f.files[0];if(!file)return;
+        var img=new Image(),u=URL.createObjectURL(file);img.onload=function(){var w=Math.min(1100,img.width),h=Math.round(img.height*w/img.width);
+        var c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);var d=c.toDataURL('image/jpeg',0.82);
+        document.getElementById('tpData').value=d;var p=document.getElementById('tpPrev');p.src=d;p.hidden=false;};img.src=u;});})();
+        </script>`;
+    res.send(layout(req, { title: t('tickets.title'), content, active: 'tickets', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function ticketsPanelSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const b = req.body || {};
+    const base = `/dashboard/${guild.id}/tickets`;
+    try {
+        const old = await loadPanel(client, guild.id);
+        const types = [];
+        for (let i = 0; i < MAX_TYPES; i++) {
+            const label = String(b[`t${i}_label`] || '').trim().slice(0, 80);
+            if (!label) continue;
+            types.push({
+                label,
+                emoji: validEmoji(b[`t${i}_emoji`]),
+                description: String(b[`t${i}_desc`] || '').trim().slice(0, 100),
+                categoryId: /^\d{5,25}$/.test(String(b[`t${i}_cat`] || '')) ? String(b[`t${i}_cat`]) : '',
+                staffRoleId: /^\d{5,25}$/.test(String(b[`t${i}_role`] || '')) ? String(b[`t${i}_role`]) : '',
+            });
+        }
+        const panel = {
+            ...old,
+            types,
+            channelId: /^\d{5,25}$/.test(String(b.channelId || '')) ? String(b.channelId) : '',
+            title: String(b.title || '').slice(0, 256),
+            description: String(b.description || '').slice(0, 1500),
+            placeholder: String(b.placeholder || '').slice(0, 100),
+            footer: String(b.footer || '').slice(0, 100),
+            color: /^#[0-9a-fA-F]{6}$/.test(String(b.color || '')) ? String(b.color) : '#3b82f6',
+        };
+        const url = String(b.bannerUrl || '').trim();
+        if (b.bannerClear) { panel.bannerData = ''; panel.bannerUrl = ''; }
+        else if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(b.bannerData || '')) && b.bannerData.length < 1500000) { panel.bannerData = b.bannerData; panel.bannerUrl = ''; }
+        else panel.bannerUrl = /^https:\/\//i.test(url) ? url.slice(0, 500) : '';
+        await savePanel(client, guild.id, panel);
+        if (b.act === 'publish') {
+            if (!panel.channelId) return res.redirect(`${base}?saved=nochan`);
+            if (!types.length) return res.redirect(`${base}?saved=nopub`);
+            const ch = guild.channels?.cache?.get(panel.channelId);
+            const me = guild.members?.me;
+            if (!ch || (me && !ch.permissionsFor(me)?.has(['ViewChannel', 'SendMessages', 'EmbedLinks']))) return res.redirect(`${base}?saved=nopub`);
+            panel.messageId = await publishPanel(guild, panel);
+            await savePanel(client, guild.id, panel);
+            return res.redirect(`${base}?saved=pub`);
+        }
+        res.redirect(`${base}?saved=1`);
+    } catch (err) {
+        req.app.locals.logger?.warn?.('ticket panel save failed', { error: err?.message });
+        res.redirect(`${base}?saved=${b.act === 'publish' ? 'nopub' : '0'}`);
+    }
+}
+
+async function ticketsSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const vipStatus = await getVipStatus(client, guild.id);
+    const patch = {
+        ticketLogging: {
+            lifecycleChannelId: req.body?.lifecycleChannelId || null,
+        },
+    };
+    // Transcript channel is VIP-gated.
+    if (hasVipAccess(req, vipStatus) && req.body?.transcriptChannelId !== undefined) {
+        patch.ticketLogging.transcriptChannelId = req.body.transcriptChannelId || null;
+    }
+    try {
+        await patchGuildConfig(client, guild.id, patch);
+        res.redirect(`/dashboard/${guild.id}/tickets?saved=1`);
+    } catch {
+        res.redirect(`/dashboard/${guild.id}/tickets?saved=0`);
+    }
+}
+
+async function templatesPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { guild } = ctx;
+    const t = req.t;
+    const lang = req.locale === 'en' ? 'en' : 'ar';
+    const cards = SERVER_TEMPLATES.map((tp) => {
+        const c = countTemplate(tp);
+        return `<a class="card tpl-card" href="/dashboard/${guild.id}/templates/${esc(tp.id)}" style="border-top:4px solid ${esc(tp.color)}">
+            <h2 class="card-title">${esc(tp[lang].name)}</h2>
+            <p class="page-sub">${esc(tp[lang].desc)}</p>
+            <div class="tpl-stats"><span>${c.roles} ${esc(t('templates.roles'))}</span><span>${c.categories} ${esc(t('templates.categories'))}</span><span>${c.channels} ${esc(t('templates.channels'))}</span></div>
+        </a>`;
+    }).join('');
+    const content = `
+        <h1 class="page-title">${esc(t('templates.title'))}</h1>
+        <p class="page-sub">${esc(t('templates.sub'))}</p>
+        <div class="grid grid-2">${cards}</div>
+        ${notice(t('templates.msgNote'))}`;
+    res.send(layout(req, { title: t('templates.title'), content, active: 'templates', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+function templateTree(tp, lang) {
+    const rn = (n) => (lang === 'ar' ? n.ar : n.en);
+    const roles = tp.roles.map((r) => `<span class="tpl-role" style="border-color:${esc(r.color)};color:${esc(r.color)}">${esc(r[lang])}</span>`).join('');
+    const cats = tp.categories.map((c) => `<div class="tpl-cat"><div class="tpl-cat-name">\u2501\u2501 ${esc(c[lang])} \u2501\u2501${c.staff ? ' <small>(staff)</small>' : ''}</div>
+        ${c.channels.map((ch) => `<div class="tpl-ch">${ch.type === 'v' ? 'V' : '#'} \u30FB${esc(ch[lang])}</div>`).join('')}</div>`).join('');
+    return `<div class="tpl-roles">${roles}</div>${cats}`;
+}
+
+async function templatePreview(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { guild } = ctx;
+    const t = req.t;
+    const tp = getServerTemplate(req.params.tid);
+    if (!tp) return res.redirect(`/dashboard/${guild.id}/templates`);
+    const lang = req.query.names === 'en' ? 'en' : req.query.names === 'ar' ? 'ar' : (req.locale === 'en' ? 'en' : 'ar');
+    const r = req.query.done;
+    const result = r === '1' ? notice(`${t('templates.done')} (${esc(req.query.c || '0')} ${t('templates.channels')}, ${esc(req.query.r || '0')} ${t('templates.roles')})`, 'good') : r === 'perm' ? notice(t('templates.perm'), 'bad') : r === '0' ? notice(t('send.fail'), 'bad') : '';
+    const content = `
+        <h1 class="page-title">${esc(tp[req.locale === 'en' ? 'en' : 'ar'].name)}</h1>
+        <p class="page-sub">${esc(tp[req.locale === 'en' ? 'en' : 'ar'].desc)}</p>
+        ${result}
+        <div class="card">
+            <h2 class="card-title">${esc(t('templates.preview'))}</h2>
+            <div class="tpl-langs"><a class="btn btn-sm ${lang === 'ar' ? 'btn-primary' : 'btn-ghost'}" href="?names=ar">${esc(t('templates.namesAr'))}</a><a class="btn btn-sm ${lang === 'en' ? 'btn-primary' : 'btn-ghost'}" href="?names=en">${esc(t('templates.namesEn'))}</a></div>
+            ${templateTree(tp, lang)}
+        </div>
+        <div class="card">
+            <form method="post" action="/dashboard/${guild.id}/templates/${esc(tp.id)}">
+                <input type="hidden" name="lang" value="${lang}">
+                ${notice(t('templates.warn'), 'warn')}
+                ${checkField('post', t('templates.post'), true)}
+                ${checkField('confirm', t('templates.confirm'), false)}
+                <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('templates.apply'))}</button>
+                <a class="btn btn-ghost" href="/dashboard/${guild.id}/templates">${esc(t('common.back'))}</a></div>
+            </form>
+        </div>`;
+    res.send(layout(req, { title: t('templates.title'), content, active: 'templates', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function templateApply(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { guild } = ctx;
+    const tp = getServerTemplate(req.params.tid);
+    const base = `/dashboard/${guild.id}/templates/${req.params.tid}`;
+    if (!tp) return res.redirect(`/dashboard/${guild.id}/templates`);
+    const lang = req.body?.lang === 'en' ? 'en' : 'ar';
+    if (!req.body?.confirm) return res.redirect(`${base}?names=${lang}`);
+    try {
+        const r = await applyServerTemplate(guild, tp, lang, { post: !!req.body?.post });
+        res.redirect(`${base}?names=${lang}&done=1&c=${r.created.channels}&r=${r.created.roles}`);
+    } catch (err) {
+        req.app.locals.logger?.warn?.('template apply failed', { error: err?.message });
+        res.redirect(`${base}?names=${lang}&done=${err?.code === 'PERM' ? 'perm' : '0'}`);
+    }
+}
+
+async function vipPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const vip = await getVipStatus(client, guild.id);
+    const adminUser = isAdmin(req.user);
+    const saved = req.query.saved === '1';
+
+    const statusCard = vip.active
+        ? `<div class="card">
+            <h2 class="card-title">${esc(t('vip.status'))}</h2>
+            <p>${badge(t('vip.active'), 'badge-vip')}</p>
+            <p><strong>${esc(t('vip.plan'))}:</strong> ${esc(vip.plan)}</p>
+            <p><strong>${esc(t('vip.grantedAt'))}:</strong> ${esc(formatDate(vip.grantedAt, req.locale))}</p>
+            ${vip.note ? `<p><strong>${esc(t('vip.noteLabel'))}:</strong> ${esc(vip.note)}</p>` : ''}
+        </div>`
+        : `<div class="card">
+            <h2 class="card-title">${esc(t('vip.status'))}</h2>
+            <p>${badge(t('vip.inactive'), 'badge-free')}</p>
+        </div>`;
+
+    const matrix = FEATURE_MATRIX.map(
+        ({ key, tier }) => `<div class="matrix-row ${tier === 'vip' && !hasVipAccess(req, vip) ? 'locked' : ''}">
+            <span class="matrix-name">${esc(t(key))}</span>
+            ${tier === 'vip' ? badge(t('common.vip'), 'badge-vip') : badge(t('common.free'), 'badge-free')}
+        </div>`,
+    ).join('');
+
+    const adminControls = adminUser
+        ? `<div class="card" style="margin-top:14px">
+            <h2 class="card-title">${esc(t('admin.title'))}</h2>
+            <form method="post" action="/dashboard/${guild.id}/vip">
+                ${formField({ label: t('vip.noteLabel'), hint: t('common.optional'), input: textInput('note', '') })}
+                <div class="form-actions">
+                    ${vip.active ? `<button class="btn btn-danger" name="action" value="revoke" type="submit">${esc(t('vip.revoke'))}</button>` : `<button class="btn btn-vip" name="action" value="grant" type="submit">${esc(t('vip.grant'))}</button>`}
+                </div>
+            </form>
+        </div>`
+        : notice(t('vip.adminOnly'));
+
+    const content = `
+        <h1 class="page-title">${esc(t('vip.title'))}</h1>
+        ${saved ? notice(t('common.saved'), 'good') : ''}
+        ${statusCard}
+        <div class="card" style="margin-top:14px">
+            <h2 class="card-title">${esc(t('vip.matrixTitle'))}</h2>
+            ${matrix}
+        </div>
+        ${notice(t('vip.upgradeNote'), 'warn')}
+        ${adminControls}`;
+    res.send(layout(req, { title: t('vip.title'), content, active: 'vip', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function vipSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    if (!isAdmin(req.user)) return res.status(403).send(req.t('vip.adminOnly'));
+    const action = req.body?.action;
+    try {
+        if (action === 'grant') {
+            await grantVip(client, guild.id, { by: req.user.id, note: req.body?.note });
+        } else if (action === 'revoke') {
+            await revokeVip(client, guild.id);
+        }
+        res.redirect(`/dashboard/${guild.id}/vip?saved=1`);
+    } catch {
+        res.redirect(`/dashboard/${guild.id}/vip?saved=0`);
+    }
+}
+
+// Fetches an image URL and returns a Discord-ready data URI, or null.
+async function fetchImageAsDataUri(url) {
+    try {
+        const parsed = new URL(String(url));
+        if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+        const res = await fetch(parsed, { redirect: 'follow' });
+        if (!res.ok) return null;
+        const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(type)) return null;
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (!buf.length || buf.length > 10 * 1024 * 1024) return null;
+        return `data:${type};base64,${buf.toString('base64')}`;
+    } catch {
+        return null;
+    }
+}
+
+async function customizePage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const vipStatus = await getVipStatus(client, guild.id);
+    const unlocked = hasVipAccess(req, vipStatus);
+    const saved = req.query.saved === '1';
+    const failed = req.query.saved === '0';
+
+    if (!unlocked) {
+        const lockedContent = `
+            <h1 class="page-title">${esc(t('customize.title'))}</h1>
+            <div class="card locked">
+                <h2 class="card-title">${esc(t('customize.guildSection'))}</h2>
+                <p class="page-sub">${esc(t('customize.nickname'))} · ${esc(t('customize.avatarUrl'))}</p>
+            </div>
+            ${notice(t('customize.vipLocked'), 'warn')}
+            <a class="btn btn-vip" href="/dashboard/${guild.id}/vip">${esc(t('nav.vip'))}</a>`;
+        return res.send(layout(req, { title: t('customize.title'), content: lockedContent, active: 'customize', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+    }
+
+    const guildCount = client.guilds?.cache?.size ?? 0;
+    const perGuildAvatarOk = guildCount < 100;
+    const me = guild.members?.me ?? null;
+    const currentNick = me?.nickname ?? '';
+
+    const adminSection = isAdmin(req.user)
+        ? `<div class="card" style="margin-top:14px">
+            <h2 class="card-title">${esc(t('customize.globalSection'))}</h2>
+            ${notice(t('customize.globalHint'), 'warn')}
+            <form method="post" action="/dashboard/${guild.id}/customize">
+                <input type="hidden" name="scope" value="global">
+                ${formField({ label: t('customize.globalName'), input: textInput('globalName', client.user?.username || '', 'maxlength="32"') })}
+                ${formField({ label: t('customize.globalAvatar'), hint: t('customize.avatarHint'), input: textInput('globalAvatar', '', 'inputmode="url" dir="ltr"') })}
+                <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
+            </form>
+        </div>`
+        : '';
+
+    const content = `
+        <h1 class="page-title">${esc(t('customize.title'))}</h1>
+        ${saved ? notice(t('customize.applied'), 'good') : ''}
+        ${failed ? notice(t('customize.applyError'), 'bad') : ''}
+        <div class="card">
+            <h2 class="card-title">${esc(t('customize.guildSection'))}</h2>
+            ${notice(perGuildAvatarOk ? t('customize.guildLimitOk') : t('customize.guildLimitHit'), perGuildAvatarOk ? 'info' : 'warn')}
+            <form method="post" action="/dashboard/${guild.id}/customize">
+                <input type="hidden" name="scope" value="guild">
+                ${formField({ label: t('customize.nickname'), hint: t('customize.nicknameHint'), input: textInput('nickname', currentNick, 'maxlength="32"') })}
+                ${perGuildAvatarOk ? formField({ label: t('customize.avatarUrl'), hint: t('customize.avatarHint'), input: textInput('avatarUrl', '', 'inputmode="url" dir="ltr"') }) : ''}
+                <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
+            </form>
+        </div>
+        ${adminSection}`;
+    res.send(layout(req, { title: t('customize.title'), content, active: 'customize', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function customizeSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const vipStatus = await getVipStatus(client, guild.id);
+    if (!hasVipAccess(req, vipStatus)) return res.status(403).send(req.t('customize.vipLocked'));
+
+    const scope = req.body?.scope === 'global' ? 'global' : 'guild';
+    let ok = true;
+
+    if (scope === 'guild') {
+        const nickname = String(req.body?.nickname ?? '').slice(0, 32);
+        const avatarUrl = String(req.body?.avatarUrl ?? '').trim();
+        if (!isDevBypass()) {
+            try {
+                const me = guild.members?.me ?? (typeof guild.members?.fetchMe === 'function' ? await guild.members.fetchMe() : null);
+                if (!me) throw new Error('bot member unavailable');
+                await me.setNickname(nickname || null);
+                if (avatarUrl) {
+                    if ((client.guilds?.cache?.size ?? 0) >= 100) throw new Error('per-guild avatar limit');
+                    const dataUri = await fetchImageAsDataUri(avatarUrl);
+                    if (!dataUri) throw new Error('invalid image');
+                    // Modify Current Member: per-guild avatar (bots in <100 guilds only).
+                    await client.rest.put(Routes.guildMember(guild.id, '@me'), { body: { avatar: dataUri } });
+                }
+            } catch (error) {
+                req.app.locals.logger?.warn?.('customize guild identity failed', { error: String(error) });
+                ok = false;
+            }
+        }
+    } else {
+        if (!isAdmin(req.user)) return res.status(403).send(req.t('vip.adminOnly'));
+        const globalName = String(req.body?.globalName ?? '').trim().slice(0, 32);
+        const globalAvatar = String(req.body?.globalAvatar ?? '').trim();
+        if (!isDevBypass()) {
+            try {
+                if (globalName && globalName !== client.user?.username) await client.user.setUsername(globalName);
+                if (globalAvatar) {
+                    const dataUri = await fetchImageAsDataUri(globalAvatar);
+                    if (!dataUri) throw new Error('invalid image');
+                    await client.user.setAvatar(dataUri);
+                }
+            } catch (error) {
+                req.app.locals.logger?.warn?.('customize global identity failed', { error: String(error) });
+                ok = false;
+            }
+        }
+    }
+
+    res.redirect(`/dashboard/${guild.id}/customize?saved=${ok ? '1' : '0'}`);
+}
+
+async function adminPage(req, res) {
+    const t = req.t;
+    const client = req.app.locals.botClient;
+    const guilds = [...client.guilds.cache.values()];
+    const rows = [];
+    for (const g of guilds) {
+        const vip = await getVipStatus(client, g.id);
+        rows.push(`<div class="guild-row">
+            ${guildIcon(g)}
+            <div class="row-grow">
+                <div class="row-title">${esc(g.name)}</div>
+                <div class="row-sub">${esc(g.id)} · ${g.memberCount ?? '—'} ${esc(t('common.members'))}</div>
+            </div>
+            ${vip.active ? badge(`${t('common.vip')} · ${formatDate(vip.grantedAt, req.locale)}`, 'badge-vip') : badge(t('admin.notVip'), 'badge-free')}
+            <a class="btn btn-sm" href="/dashboard/${g.id}/vip">${esc(t('nav.vip'))}</a>
+        </div>`);
+    }
+    const content = `
+        <h1 class="page-title">${esc(t('admin.title'))}</h1>
+        <p class="page-sub">${esc(t('admin.subtitle'))}</p>
+        ${rows.join('') || notice(t('admin.noGuilds'))}`;
+    res.send(layout(req, { title: t('admin.title'), content, active: 'admin', user: req.user, isAdminUser: true }));
+}
+
+// ---------- registration ----------
+
+export function registerRoutes(app) {
+    app.get('/', landingPage);
+    app.get('/vip-compare', vipComparePage);
+
+    app.get('/dashboard', requireAuth, serversPage);
+    app.get('/dashboard/:guildId', requireAuth, overviewPage);
+    app.get('/dashboard/:guildId/settings', requireAuth, settingsPage);
+    app.post('/dashboard/:guildId/settings', requireAuth, express.urlencoded({ extended: false }), settingsSave);
+    app.get('/dashboard/:guildId/welcome', requireAuth, welcomePage);
+    app.post('/dashboard/:guildId/welcome', requireAuth, express.urlencoded({ extended: false }), welcomeSave);
+    app.get('/dashboard/:guildId/moderation', requireAuth, moderationPage);
+    app.get('/dashboard/:guildId/leveling', requireAuth, levelingPage);
+    app.get('/dashboard/:guildId/economy', requireAuth, economyPage);
+    app.get('/dashboard/:guildId/giveaways', requireAuth, giveawaysPage);
+    app.get('/dashboard/:guildId/tickets', requireAuth, ticketsPage);
+    app.post('/dashboard/:guildId/tickets/panel', requireAuth, express.urlencoded({ extended: false, limit: '2mb' }), ticketsPanelSave);
+    app.post('/dashboard/:guildId/tickets', requireAuth, express.urlencoded({ extended: false }), ticketsSave);
+    app.get('/dashboard/:guildId/templates', requireAuth, templatesPage);
+    app.get('/dashboard/:guildId/templates/:tid', requireAuth, templatePreview);
+    app.post('/dashboard/:guildId/templates/:tid', requireAuth, express.urlencoded({ extended: false }), templateApply);
+    app.get('/dashboard/:guildId/send', requireAuth, sendPage);
+    app.post('/dashboard/:guildId/send', requireAuth, express.urlencoded({ extended: false, limit: '12mb' }), sendPost);
+    app.get('/dashboard/:guildId/rooms', requireAuth, roomsPage);
+    app.post('/dashboard/:guildId/rooms', requireAuth, express.urlencoded({ extended: false }), roomsSave);
+    app.get('/dashboard/:guildId/tournaments', requireAuth, tournamentsPage);
+    app.post('/dashboard/:guildId/tournaments', requireAuth, express.urlencoded({ extended: false }), tournamentCreate);
+    app.get('/dashboard/:guildId/tournaments/:tid.csv', requireAuth, tournamentCsv);
+    app.post('/dashboard/:guildId/tournaments/:tid/:action', requireAuth, tournamentAction);
+    app.get('/dashboard/:guildId/customize', requireAuth, customizePage);
+    app.post('/dashboard/:guildId/customize', requireAuth, express.urlencoded({ extended: false }), customizeSave);
+    app.get('/dashboard/:guildId/vip', requireAuth, vipPage);
+    app.post('/dashboard/:guildId/vip', requireAuth, express.urlencoded({ extended: false }), vipSave);
+
+    registerAdmin(app);
+}
+
+// Catch-all 404 — mount this AFTER the host app's own routes.
+export function registerDashboardNotFound(app) {
+    app.use((req, res) => {
+        res.status(404).send(
+            layout(req, {
+                title: '404',
+                content: `<div class="card"><h1 class="page-title">404</h1><p class="page-sub">${esc(req.t('auth.notFound'))}</p></div>`,
+                user: req.user,
+                isAdminUser: isAdmin(req.user),
+            }),
+        );
+    });
+}
