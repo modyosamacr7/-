@@ -133,6 +133,7 @@ function collectCommandPayloads(client) {
         }
 
         const commandName = command.data.name;
+        if (command.custom || client.removedCommands?.has(commandName)) continue;
         logger.debug(`Processing command for registration: ${commandName}`);
 
         if (registeredNames.has(commandName)) {
@@ -268,6 +269,7 @@ export async function registerCommands(client, options = {}) {
     const { clientId = null } = options;
 
     try {
+        try { const { loadRemoved } = await import('../../services/commandAdmin.js'); client.removedCommands = new Set(await loadRemoved(client)); } catch (e) { logger.warn('removed commands load failed', e); }
         const { commands, totalSubcommands } = collectCommandPayloads(client);
         await registerGlobalCommands(client, clientId, commands, totalSubcommands);
     } catch (error) {
