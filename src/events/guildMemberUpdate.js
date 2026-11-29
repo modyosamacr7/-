@@ -8,7 +8,7 @@ export default {
 
   async execute(oldMember, newMember) {
     try {
-      if (!newMember.guild) return;
+      if (!newMember.guild || oldMember.partial) return;
 
       if (oldMember.nickname !== newMember.nickname) {
         await logEvent({
@@ -31,6 +31,27 @@ export default {
         return;
       }
 
+      const added = newMember.roles.cache.filter((r) => !oldMember.roles.cache.has(r.id));
+      const removed = oldMember.roles.cache.filter((r) => !newMember.roles.cache.has(r.id));
+      if (added.size || removed.size) {
+        const lines = [
+          `**User:** ${newMember.user.toString()} (${newMember.user.tag})`,
+          `**ID:** \`${newMember.user.id}\``,
+        ];
+        if (added.size) lines.push(`**Added:** ${added.map((r) => r.toString()).join(' ')}`);
+        if (removed.size) lines.push(`**Removed:** ${removed.map((r) => r.toString()).join(' ')}`);
+        await logEvent({
+          client: newMember.client,
+          guildId: newMember.guild.id,
+          eventType: EVENT_TYPES.MEMBER_ROLES,
+          data: {
+            title: '🎭 Member roles changed',
+            lines,
+            thumbnail: newMember.user.displayAvatarURL({ dynamic: true }),
+            userId: newMember.user.id,
+          },
+        });
+      }
     } catch (error) {
       logger.error('Error in guildMemberUpdate event:', error);
     }

@@ -1,3 +1,4 @@
+import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { Events, MessageFlags } from 'discord.js';
 import { logger } from '../utils/logger.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
@@ -167,6 +168,26 @@ export default {
             }
 
             await command.execute(interaction, guildConfig, client);
+
+            if (interaction.guildId) {
+              const sub = interaction.options?.getSubcommand?.(false);
+              const cmdName = `/${interaction.commandName}${sub ? ` ${sub}` : ''}`;
+              logEvent({
+                client,
+                guildId: interaction.guildId,
+                eventType: EVENT_TYPES.COMMAND_USE,
+                data: {
+                  title: '✅ Command executed',
+                  lines: [
+                    `**Command:** \`${cmdName}\``,
+                    `**By:** ${interaction.user.toString()} (${interaction.user.tag})`,
+                    `**Channel:** ${interaction.channel ? interaction.channel.toString() : '-'}`,
+                  ],
+                  thumbnail: interaction.user.displayAvatarURL?.({ dynamic: true }),
+                  userId: interaction.user.id,
+                },
+              }).catch(() => {});
+            }
           } catch (error) {
             await handleInteractionError(interaction, error, withTraceContext({
               type: 'command',
