@@ -266,6 +266,18 @@ const LOG_TOGGLES = [
     { key: 'role.delete', ar: 'رتبة اتمسحت', en: 'Role deleted' },
     { key: 'channel.create', ar: 'قناة جديدة', en: 'Channel created' },
     { key: 'channel.delete', ar: 'قناة اتمسحت', en: 'Channel deleted' },
+    { key: 'member.kick', ar: 'طرد عضو من ديسكورد', en: 'Kicks done in Discord' },
+    { key: 'member.timeout', ar: 'تايم أوت لعضو', en: 'Member timeouts' },
+    { key: 'message.bulkdelete', ar: 'مسح رسائل بالجملة', en: 'Bulk message deletes' },
+    { key: 'channel.update', ar: 'تعديل قناة (اسم، وصف، سلو مود...)', en: 'Channel edits (name, topic, slowmode...)' },
+    { key: 'role.update', ar: 'تعديل رتبة (اسم، لون...)', en: 'Role edits (name, color...)' },
+    { key: 'permissions.update', ar: 'تغيير الصلاحيات (رتب وقنوات)', en: 'Permission changes (roles and channels)' },
+    { key: 'server.update', ar: 'تعديل إعدادات السيرفر', en: 'Server settings changes' },
+    { key: 'emoji.*', ar: 'الإيموجي (إضافة، حذف، تعديل)', en: 'Emojis (add, remove, rename)' },
+    { key: 'sticker.*', ar: 'الستيكرات (إضافة، حذف، تعديل)', en: 'Stickers (add, remove, rename)' },
+    { key: 'invite.*', ar: 'الدعوات (إنشاء وحذف)', en: 'Invites (created, deleted)' },
+    { key: 'voice.*', ar: 'الرومات الصوتية (دخول، خروج، انتقال)', en: 'Voice (join, leave, move)' },
+    { key: 'thread.*', ar: 'الثريدات (إنشاء، حذف، تعديل)', en: 'Threads (create, delete, update)' },
 ];
 function logToggleField(key) { return 'log_' + key.replace(/[^a-z]/gi, '_'); }
 
