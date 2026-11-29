@@ -38,15 +38,29 @@ export function newId() {
     return Math.random().toString(36).slice(2, 8);
 }
 
+const dataBuf = (v, name) => {
+    const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(String(v || ''));
+    return m ? { attachment: Buffer.from(m[2], 'base64'), name: `${name}.${m[1] === 'jpeg' ? 'jpg' : 'png'}` } : null;
+};
+
 export function announcement(t, lang = 'ar') {
     const L = T[lang === 'en' ? 'en' : 'ar'];
-    const embed = new EmbedBuilder().setColor(0x3b82f6).setTitle(String(t.title).slice(0, 256));
+    const color = /^#[0-9a-fA-F]{6}$/.test(String(t.color || '')) ? parseInt(t.color.slice(1), 16) : 0x3b82f6;
+    const embed = new EmbedBuilder().setColor(color).setTitle(String(t.title).slice(0, 256));
     if (t.description) embed.setDescription(String(t.description).slice(0, 2000));
     if (t.max) embed.addFields({ name: L.max, value: String(t.max), inline: true });
+    const files = [];
+    const th = dataBuf(t.thumb, 'thumb'); if (th) { files.push(th); embed.setThumbnail(`attachment://${th.name}`); }
+    const im = dataBuf(t.image, 'banner'); if (im) { files.push(im); embed.setImage(`attachment://${im.name}`); }
+    if (t.footer) {
+        const fi = dataBuf(t.footerIcon, 'footer');
+        if (fi) files.push(fi);
+        embed.setFooter({ text: String(t.footer).slice(0, 2048), ...(fi ? { iconURL: `attachment://${fi.name}` } : {}) });
+    }
     const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`tourn:reg:${t.id}`).setLabel(L.register).setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`tourn:reg:${t.id}`).setLabel(String(t.btnLabel || L.register).slice(0, 80)).setStyle(ButtonStyle.Primary),
     );
-    return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
+    return { embeds: [embed], components: [row], ...(files.length ? { files } : {}), allowedMentions: { parse: [] } };
 }
 
 async function reply(interaction, content) {
