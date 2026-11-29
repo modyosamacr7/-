@@ -41,6 +41,14 @@ const EVENT_TYPES = {
   MEMBER_JOIN: 'member.join',
   MEMBER_LEAVE: 'member.leave',
   MEMBER_NAME_CHANGE: 'member.namechange',
+  MEMBER_BAN: 'member.ban',
+  MEMBER_UNBAN: 'member.unban',
+  MEMBER_ROLES: 'member.roles',
+
+  CHANNEL_CREATE: 'channel.create',
+  CHANNEL_DELETE: 'channel.delete',
+
+  COMMAND_USE: 'command.use',
 
   REACTION_ROLE_ADD: 'reactionrole.add',
   REACTION_ROLE_REMOVE: 'reactionrole.remove',
@@ -86,6 +94,12 @@ const EVENT_COLORS = {
   'member.join': 0x2ecc71,
   'member.leave': 0xe74c3c,
   'member.namechange': 0x3498db,
+  'member.ban': 0x721919,
+  'member.unban': 0x3498db,
+  'member.roles': 0x3498db,
+  'channel.create': 0x2ecc71,
+  'channel.delete': 0xe74c3c,
+  'command.use': 0x3b82f6,
   'reactionrole.add': 0x2ecc71,
   'reactionrole.remove': 0xe74c3c,
   'reactionrole.create': 0x3498db,
@@ -126,6 +140,12 @@ const EVENT_ICONS = {
   'member.join': '👋',
   'member.leave': '👋',
   'member.namechange': '🏷️',
+  'member.ban': '🔨',
+  'member.unban': '🔓',
+  'member.roles': '🎭',
+  'channel.create': '📁',
+  'channel.delete': '🗑️',
+  'command.use': '✅',
   'reactionrole.add': '✅',
   'reactionrole.remove': '❌',
   'reactionrole.create': '🎭',
@@ -140,6 +160,34 @@ const EVENT_ICONS = {
   'application.submit': '📝',
   'application.review': '📋',
   'report.file': '🚨',
+};
+
+const EVENT_TITLES_AR = {
+  'moderation.ban': 'حظر عضو',
+  'moderation.kick': 'طرد عضو',
+  'moderation.mute': 'كتم عضو',
+  'moderation.warn': 'تحذير عضو',
+  'moderation.purge': 'مسح رسائل',
+  'moderation.timeout': 'تايم أوت',
+  'moderation.untimeout': 'إلغاء التايم أوت',
+  'moderation.unban': 'فك حظر',
+  'moderation.lock': 'قفل قناة',
+  'moderation.unlock': 'فتح قناة',
+  'message.delete': 'رسالة اتمسحت',
+  'message.edit': 'رسالة اتعدلت',
+  'message.bulkdelete': 'مسح رسائل بالجملة',
+  'role.create': 'رتبة جديدة',
+  'role.delete': 'رتبة اتمسحت',
+  'role.update': 'رتبة اتعدلت',
+  'member.join': 'عضو دخل',
+  'member.leave': 'عضو خرج',
+  'member.namechange': 'تغيير اسم',
+  'member.ban': 'حظر عضو',
+  'member.unban': 'فك حظر',
+  'member.roles': 'تغيير رتب عضو',
+  'channel.create': 'قناة جديدة',
+  'channel.delete': 'قناة اتمسحت',
+  'command.use': 'تم تنفيذ أمر',
 };
 
 const CATEGORY_DESTINATION = {
@@ -268,7 +316,9 @@ export async function logEvent({
 function createLogEmbed(guild, eventType, data) {
   const color = data.color ?? EVENT_COLORS[eventType] ?? 0x0099ff;
   const icon = EVENT_ICONS[eventType] || '📌';
-  const title = data.title || `${icon} ${formatEventType(eventType)}`;
+  const baseTitle = data.title || `${icon} ${formatEventType(eventType)}`;
+  const arTitle = EVENT_TITLES_AR[eventType];
+  const title = arTitle && !baseTitle.includes(arTitle) ? `${baseTitle} | ${arTitle}` : baseTitle;
 
   const inlineFields = [];
   let description = data.description || '';
