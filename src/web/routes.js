@@ -14,6 +14,9 @@ import { MESSAGE_TEMPLATES, SERVER_TEMPLATES, getServerTemplate, countTemplate, 
 import { loadPanel, savePanel, publishPanel, MAX_TYPES, validEmoji } from '../services/ticketPanel.js';
 import { loadPanels, savePanels, newPanelId, publishRolePanel, MAX_BUTTONS, MAX_PANELS } from '../services/rolePanel.js';
 import { validEmoji as validEmojiRp } from '../services/ticketPanel.js';
+import { loadRemoved, saveRemoved, loadCustom, saveCustom, syncCustom, usageOf, MAX_CUSTOM, NAME_RE } from '../services/commandAdmin.js';
+import { registerCommands as registerSlashCommands } from '../handlers/loaders/commandLoader.js';
+import { COMMANDS_AR } from '../config/commands/commandLocalizations.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
 import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon } from './render.js';
@@ -599,6 +602,222 @@ async function rolePanelDelete(req, res) {
 }
 
 
+// ---------- commands page (toggle / remove / custom commands) ----------
+
+const CAT_AR = { Birthday: 'أعياد الميلاد', Community: 'المجتمع', Core: 'أساسية', Economy: 'الاقتصاد', Fun: 'ترفيه وألعاب', Giveaway: 'الجيف أواي', JoinToCreate: 'الرومات المؤقتة', Leveling: 'المستويات', Logging: 'اللوج', Moderation: 'الإدارة', Music: 'الموسيقى', Reaction_roles: 'رتب بالتفاعل', Search: 'البحث', ServerStats: 'إحصائيات السيرفر', Ticket: 'التذاكر', Tools: 'أدوات', Utility: 'خدمات', Verification: 'التوثيق', Welcome: 'الترحيب' };
+const CMD_PROTECTED = new Set(['commands', 'configwizard']);
+const cmBase = (guild) => `/dashboard/${guild.id}/commands`;
+
+function commandRows(client, config, L, locale) {
+    const dis = config.disabledCommands || {};
+    const cats = new Map();
+    for (const c of client.commands.values()) {
+        if (!c?.data?.toJSON || c.custom) continue;
+        const json = c.data.toJSON();
+        const cat = c.category || 'Core';
+        if (!cats.has(cat)) cats.set(cat, []);
+        const ar = COMMANDS_AR[json.name];
+        const subs = (json.options || []).filter((o) => o.type === 1);
+        cats.get(cat).push({ json, ar, subs, removed: client.removedCommands?.has(json.name) });
+    }
+    return [...cats.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+async function commandsPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const L = (ar, en) => (req.locale === 'en' ? en : ar);
+    const config = await getGuildConfig(client, guild.id);
+    const dis = config.disabledCommands || {};
+    const admin = isAdmin(req.user);
+    const sv = req.query.saved;
+    const msgs = { 1: notice(L('تم الحفظ.', 'Saved.'), 'good'), rem: notice(L('اتشال من ديسكورد. هيختفي من قايمة الأوامر خلال لحظات.', 'Removed from Discord. It disappears from the command list in a moment.'), 'good'), res: notice(L('اترجع ورجع يظهر في ديسكورد.', 'Restored and visible in Discord again.'), 'good'), full: notice(L('وصلت لحد 100 أمر. شيل أمر الأول.', 'Limit of 100 commands reached. Remove one first.'), 'bad'), noadmin: notice(L('الحذف والاسترجاع للأدمن فقط لأنه بيأثر على كل السيرفرات.', 'Remove and restore are admin-only because they affect every server.'), 'bad'), 0: notice(L('حصلت مشكلة.', 'Something went wrong.'), 'bad') };
+    const removed = [...(client.removedCommands || [])];
+    const cats = commandRows(client, config, L, req.locale).map(([cat, list]) => {
+        const items = list.filter((x) => !x.removed).sort((a, b) => a.json.name.localeCompare(b.json.name)).map(({ json, ar, subs }) => {
+            const prot = CMD_PROTECTED.has(json.name);
+            const desc = (req.locale === 'en' ? json.description : (ar?.[1] || json.description)) || '';
+            const nm = req.locale === 'en' ? `/${json.name}` : `/${ar?.[0] || json.name}`;
+            const row = (key, name, d, usage, isSub) => `<div class="cm-row ${isSub ? 'cm-sub' : ''}" data-q="${esc((key + ' ' + name + ' ' + d).toLowerCase())}">
+                <div class="cm-main"><div class="cm-name">${esc(name)} <span class="cm-use">${esc(usage)}</span></div><div class="cm-desc">${esc(d)}</div></div>
+                ${prot ? `<span class="badge">${esc(L('أساسي', 'core'))}</span>` : `<label class="cm-sw"><input type="checkbox" name="on_${esc(key.replace(/ /g, '__'))}" ${dis[key] ? '' : 'checked'}><span></span></label>`}
+                ${!isSub && !prot && admin ? `<button class="btn btn-sm cm-rm" type="submit" formaction="${cmBase(guild)}/remove" name="cmd" value="${esc(json.name)}" onclick="return confirm('${esc(L('تشيل الأمر ده من ديسكورد؟ تقدر ترجعه بعدين.', 'Remove this command from Discord? You can restore it later.'))}')">${esc(L('حذف', 'Remove'))}</button>` : ''}
+            </div>`;
+            const subRows = subs.map((sd) => {
+                const sar = COMMANDS_AR[`${json.name}/${sd.name}`];
+                return row(`${json.name} ${sd.name}`, `${nm} ${req.locale === 'en' ? sd.name : (sar?.[0] || sd.name)}`, req.locale === 'en' ? sd.description : (sar?.[1] || sd.description), usageOf(json, sd.name), true);
+            }).join('');
+            return row(json.name, nm, desc, subs.length ? '' : usageOf(json), false) + subRows;
+        }).join('');
+        const n = list.filter((x) => !x.removed).length;
+        return `<details class="card cm-cat" open><summary class="card-title" style="cursor:pointer">${esc(req.locale === 'en' ? cat.replace(/_/g, ' ') : (CAT_AR[cat] || cat))} <span class="muted-inline">(${n})</span></summary>${items}</details>`;
+    }).join('');
+    const customs = await loadCustom(client, guild.id);
+    const total = [...client.commands.values()].filter((c) => !c.custom && !client.removedCommands?.has(c.data?.name)).length;
+    const content = `
+        <h1 class="page-title">${esc(L('الأوامر', 'Commands'))}</h1>
+        <p class="page-sub">${esc(L('كل أوامر البوت مع شرح بسيط. شغل أو اقفل أي أمر للسيرفر ده. زر "حذف" بيشيل الأمر من ديسكورد خالص وتقدر ترجعه.', 'Every bot command with a short explanation. Turn any command on or off for this server. "Remove" takes the command out of Discord and you can restore it.'))}</p>
+        ${msgs[sv] || ''}
+        <div class="card"><div class="cm-top"><span class="badge">${esc(L(`الأوامر المسجلة: ${total} / 100`, `Registered commands: ${total} / 100`))}</span>
+        <a class="btn btn-sm btn-primary" href="${cmBase(guild)}/custom">${esc(L(`أوامري الخاصة (${customs.length})`, `My custom commands (${customs.length})`))}</a></div>
+        <input class="input" id="cmSearch" type="search" placeholder="${esc(L('ابحث عن أمر...', 'Search commands...'))}" style="margin-top:12px"></div>
+        <style>.cm-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid rgba(255,255,255,.07)}.cm-sub{padding-inline-start:22px;opacity:.9}.cm-main{flex:1;min-width:0}.cm-name{font-weight:700;word-break:break-word}.cm-use{font-weight:400;color:#8b97b5;font-size:12px;direction:ltr;unicode-bidi:plaintext}.cm-desc{color:#a9b4d0;font-size:13px}.cm-top{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.cm-sw{position:relative;width:44px;height:24px;flex:none}.cm-sw input{opacity:0;width:100%;height:100%;position:absolute;margin:0;cursor:pointer;z-index:1}.cm-sw span{position:absolute;inset:0;background:#3a4262;border-radius:12px;transition:.2s}.cm-sw span:before{content:'';position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;background:#fff;border-radius:50%;transition:.2s}.cm-sw input:checked+span{background:#3b82f6}.cm-sw input:checked+span:before{inset-inline-start:23px}.cm-rm{flex:none}</style>
+        <form method="post" action="${cmBase(guild)}" id="cmForm">
+            ${cats}
+            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t_save(req))}</button></div>
+        </form>
+        ${removed.length ? `<form method="post" action="${cmBase(guild)}/restore"><div class="card"><h2 class="card-title">${esc(L('أوامر محذوفة (تقدر ترجعها)', 'Removed commands (you can restore them)'))}</h2>
+            ${removed.map((n) => `<div class="cm-row"><div class="cm-main"><div class="cm-name">/${esc(n)}</div></div>${admin ? `<button class="btn btn-sm" type="submit" name="cmd" value="${esc(n)}">${esc(L('استرجاع', 'Restore'))}</button>` : ''}</div>`).join('')}</div></form>` : ''}
+        <script>(function(){var s=document.getElementById('cmSearch');s.addEventListener('input',function(){var q=s.value.trim().toLowerCase();document.querySelectorAll('.cm-row[data-q]').forEach(function(r){r.style.display=!q||r.dataset.q.indexOf(q)>-1?'':'none';});});})();</script>`;
+    res.send(layout(req, { title: L('الأوامر', 'Commands'), content, active: 'commands', guild, user: req.user, isAdminUser: admin }));
+}
+const t_save = (req) => req.t('common.save');
+
+async function commandsSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    try {
+        const b = req.body || {};
+        const patch = {};
+        for (const c of client.commands.values()) {
+            if (!c?.data?.toJSON || c.custom) continue;
+            const json = c.data.toJSON();
+            if (CMD_PROTECTED.has(json.name)) continue;
+            const keys = [json.name, ...(json.options || []).filter((o) => o.type === 1).map((o) => `${json.name} ${o.name}`)];
+            for (const k of keys) patch[k] = !b['on_' + k.replace(/ /g, '__')];
+        }
+        // commands removed from Discord are not on the page: keep their old state
+        for (const n of client.removedCommands || []) delete patch[n];
+        const old = (await getGuildConfig(client, guild.id)).disabledCommands || {};
+        await patchGuildConfig(client, guild.id, { disabledCommands: { ...old, ...patch } });
+        res.redirect(`${cmBase(guild)}?saved=1`);
+    } catch {
+        res.redirect(`${cmBase(guild)}?saved=0`);
+    }
+}
+
+async function commandsRemove(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    if (!isAdmin(req.user)) return res.redirect(`${cmBase(guild)}?saved=noadmin`);
+    try {
+        const name = String(req.body?.cmd || '');
+        if (!client.commands.has(name) || CMD_PROTECTED.has(name)) return res.redirect(`${cmBase(guild)}?saved=0`);
+        const list = await loadRemoved(client);
+        await saveRemoved(client, [...list, name]);
+        await registerSlashCommands(client, { clientId: client.config.bot.clientId });
+        res.redirect(`${cmBase(guild)}?saved=rem`);
+    } catch (err) {
+        req.app.locals.logger?.warn?.('command remove failed', { error: err?.message });
+        res.redirect(`${cmBase(guild)}?saved=0`);
+    }
+}
+
+async function commandsRestore(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    if (!isAdmin(req.user)) return res.redirect(`${cmBase(guild)}?saved=noadmin`);
+    try {
+        const name = String(req.body?.cmd || '');
+        const list = await loadRemoved(client);
+        const registered = [...client.commands.values()].filter((c) => !c.custom && !list.includes(c.data?.name)).length;
+        if (registered >= 100) return res.redirect(`${cmBase(guild)}?saved=full`);
+        await saveRemoved(client, list.filter((n) => n !== name));
+        await registerSlashCommands(client, { clientId: client.config.bot.clientId });
+        res.redirect(`${cmBase(guild)}?saved=res`);
+    } catch (err) {
+        req.app.locals.logger?.warn?.('command restore failed', { error: err?.message });
+        res.redirect(`${cmBase(guild)}?saved=0`);
+    }
+}
+
+async function customCommandsPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const L = (ar, en) => (req.locale === 'en' ? en : ar);
+    const list = await loadCustom(client, guild.id);
+    const edit = list.find((c) => c.name === String(req.query.edit || '')) || {};
+    const sv = req.query.saved;
+    const msgs = { 1: notice(L('تم الحفظ. الأمر هيظهر في ديسكورد خلال لحظات.', 'Saved. The command appears in Discord in a moment.'), 'good'), del: notice(L('اتمسح.', 'Deleted.'), 'good'), name: notice(L('الاسم غلط: حروف أو أرقام أو - _ بس، ومينفعش يطابق أمر موجود.', 'Invalid name: letters, numbers, - or _ only, and it cannot match an existing command.'), 'bad'), max: notice(L('وصلت للحد الأقصى (25 أمر).', 'Maximum reached (25 commands).'), 'bad'), 0: notice(L('حصلت مشكلة.', 'Something went wrong.'), 'bad') };
+    const cards = list.map((c) => `<div class="cm-row"><div class="cm-main"><div class="cm-name">/${esc(c.name)}</div><div class="cm-desc">${esc(c.description)}</div></div>
+        <a class="btn btn-sm" href="${cmBase(guild)}/custom?edit=${encodeURIComponent(c.name)}">${esc(L('تعديل', 'Edit'))}</a>
+        <form method="post" action="${cmBase(guild)}/custom/delete" style="margin:0" onsubmit="return confirm('${esc(L('تمسح الأمر؟', 'Delete this command?'))}')"><input type="hidden" name="name" value="${esc(c.name)}"><button class="btn btn-sm" type="submit">${esc(L('حذف', 'Delete'))}</button></form></div>`).join('');
+    const content = `
+        <h1 class="page-title">${esc(L('أوامري الخاصة', 'My custom commands'))}</h1>
+        <p class="page-sub"><a href="${cmBase(guild)}">← ${esc(L('كل الأوامر', 'All commands'))}</a> · ${esc(L('أوامر بتعملها بنفسك: لما حد يكتبها البوت يرد بالنص اللي أنت كاتبه. بتتسجل للسيرفر ده بس ومبتاخدش من حد الـ100 أمر.', 'Commands you make yourself: the bot replies with your text. They are registered for this server only and do not use the 100-command limit.'))}</p>
+        ${msgs[sv] || ''}
+        ${list.length ? `<div class="card">${cards}</div>` : ''}
+        <div class="card"><h2 class="card-title">${esc(edit.name ? L('تعديل أمر', 'Edit command') : L('أمر جديد', 'New command'))}</h2>
+        <form method="post" action="${cmBase(guild)}/custom">
+            ${formField({ label: L('اسم الأمر (من غير /)', 'Command name (without /)'), hint: L('حروف صغيرة أو عربي أو أرقام أو - _', 'lowercase letters, Arabic, numbers, - or _'), input: textInput('name', edit.name || '', 'maxlength="32" dir="ltr"') })}
+            ${formField({ label: L('وصف قصير يظهر في ديسكورد', 'Short description shown in Discord'), input: textInput('description', edit.description || '', 'maxlength="100"') })}
+            ${formField({ label: L('رد البوت', 'Bot reply'), hint: L('تقدر تكتب {user} و {server} و {channel}', 'You can use {user}, {server} and {channel}'), input: `<textarea class="input" name="reply" rows="5" maxlength="3500">${esc(edit.reply || '')}</textarea>` })}
+            <label class="field" style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="embed" value="1" ${edit.embed ? 'checked' : ''} style="width:22px;height:22px"><span class="field-label" style="margin:0">${esc(L('ارسل الرد كـ Embed', 'Send the reply as an embed'))}</span></label>
+            ${formField({ label: L('عنوان الـ Embed (اختياري)', 'Embed title (optional)'), input: textInput('title', edit.title || '', 'maxlength="256"') })}
+            ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="color" value="${esc(edit.color || '#3b82f6')}">` })}
+            <label class="field" style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="private" value="1" ${edit.private ? 'checked' : ''} style="width:22px;height:22px"><span class="field-label" style="margin:0">${esc(L('الرد يظهر لصاحب الأمر بس', 'Reply visible only to the person who used it'))}</span></label>
+            ${formField({ label: L('مقصور على رتبة (اختياري)', 'Restrict to a role (optional)'), input: roleSelect('roleId', edit.roleId || '', guild, t) })}
+            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
+        </form></div>`;
+    res.send(layout(req, { title: L('أوامري الخاصة', 'Custom commands'), content, active: 'commands', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function customCommandSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `${cmBase(guild)}/custom`;
+    try {
+        const b = req.body || {};
+        const name = String(b.name || '').trim().toLowerCase().replace(/^\/+/, '');
+        const list = await loadCustom(client, guild.id);
+        const exists = list.findIndex((c) => c.name === name);
+        const builtIn = client.commands.get(name);
+        if (!NAME_RE.test(name) || (builtIn && !builtIn.custom) || (client.removedCommands?.has(name))) return res.redirect(`${base}?saved=name`);
+        if (exists < 0 && list.length >= MAX_CUSTOM) return res.redirect(`${base}?saved=max`);
+        const c = {
+            name,
+            description: String(b.description || name).trim().slice(0, 100) || name,
+            reply: String(b.reply || '').slice(0, 3500),
+            embed: !!b.embed,
+            title: String(b.title || '').slice(0, 256),
+            color: /^#[0-9a-fA-F]{6}$/.test(String(b.color || '')) ? String(b.color) : '#3b82f6',
+            private: !!b.private,
+            roleId: /^\d{5,25}$/.test(String(b.roleId || '')) ? String(b.roleId) : '',
+        };
+        if (exists >= 0) list[exists] = c; else list.push(c);
+        await saveCustom(client, guild.id, list);
+        await syncCustom(client, guild.id);
+        res.redirect(`${base}?saved=1`);
+    } catch (err) {
+        req.app.locals.logger?.warn?.('custom command save failed', { error: err?.message });
+        res.redirect(`${base}?saved=0`);
+    }
+}
+
+async function customCommandDelete(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `${cmBase(guild)}/custom`;
+    try {
+        const name = String(req.body?.name || '');
+        const list = (await loadCustom(client, guild.id)).filter((c) => c.name !== name);
+        await saveCustom(client, guild.id, list);
+        await syncCustom(client, guild.id);
+        res.redirect(`${base}?saved=del`);
+    } catch {
+        res.redirect(`${base}?saved=0`);
+    }
+}
+
+
 // ---------- send a message / embed to a chosen channel ----------
 
 async function sendPage(req, res) {
@@ -609,8 +828,12 @@ async function sendPage(req, res) {
     const t = req.t;
     let stickers = [];
     try { stickers = [...((await guild.stickers?.fetch?.()) || guild.stickers?.cache || new Map()).values()].filter((x) => x.available !== false).slice(0, 60); } catch { stickers = [...(guild.stickers?.cache?.values?.() || [])]; }
+    const savedList = await loadSavedEmbeds(client, guild.id);
+    const ed = savedList.find((x) => x.id === String(req.query.edit || '')) || {};
     const status = req.query.sent;
-    const msg = status === '1' ? notice(t('send.ok'), 'good') : status === '0' ? notice(t('send.fail'), 'bad') : status === 'perm' ? notice(t('send.noPerm'), 'bad') : '';
+    const msg = req.query.saved === '1' ? notice(t('eb.saved'), 'good') : req.query.saved === 'del' ? notice(t('eb.deleted'), 'good') : req.query.saved === 'dup' ? notice(t('eb.duped'), 'good') : req.query.saved === '0' ? notice(t('eb.saveFail'), 'bad') : status === '1' ? notice(t('send.ok'), 'good') : status === '0' ? notice(t('send.fail'), 'bad') : status === 'perm' ? notice(t('send.noPerm'), 'bad') : '';
+    const sbase = `/dashboard/${guild.id}/send`;
+    const savedHtml = `<div class="card"><h2 class="card-title">${esc(t('eb.listTitle'))}</h2>${savedList.length ? `<div class="eb-list">${savedList.map((x) => `<div class="eb-item"><div class="eb-prev" style="border-inline-start:4px solid ${esc(x.color || '#3b82f6')}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<div><b>${esc(x.title || x.name || '-')}</b><div class="muted-inline">${esc(String(x.body || x.text || '').slice(0, 90))}</div></div></div><div class="muted-inline">${esc(x.name || '')} · ${esc(String(x.date || '').slice(0, 10))}</div><div class="eb-act"><a class="btn btn-sm btn-primary" href="${sbase}?edit=${esc(x.id)}">${esc(t('eb.open'))}</a><form method="post" action="${sbase}/saved/send" class="eb-send"><input type="hidden" name="id" value="${esc(x.id)}">${channelSelect('channelId', '', guild, t)}<button class="btn btn-sm" type="submit">${esc(t('eb.sendAgain'))}</button></form><form method="post" action="${sbase}/saved/dup"><input type="hidden" name="id" value="${esc(x.id)}"><button class="btn btn-sm btn-ghost" type="submit">${esc(t('eb.dup'))}</button></form><form method="post" action="${sbase}/saved/delete" onsubmit="return confirm('${esc(t('eb.confirmDel'))}')"><input type="hidden" name="id" value="${esc(x.id)}"><button class="btn btn-sm btn-ghost" type="submit">${esc(t('eb.del'))}</button></form></div></div>`).join('')}</div>` : `<p class="muted-inline">${esc(t('eb.empty'))}</p>`}</div>`;
     const content = `
         <h1 class="page-title">${esc(t('send.title'))}</h1>
         <p class="page-sub">${esc(t('send.sub'))}</p>
@@ -640,6 +863,9 @@ async function sendPage(req, res) {
         .dc-big{grid-column:1/-1;width:100%;border-radius:6px;max-height:320px;object-fit:cover}
         .dc-foot{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:12px;color:#b5bac1}
         .dc-foot img{width:20px;height:20px;border-radius:50%;object-fit:cover}
+        .eb-list{display:grid;gap:12px}.eb-item{border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:12px;display:grid;gap:8px}
+        .eb-prev{display:flex;gap:10px;align-items:center;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:8px}.eb-prev img{width:44px;height:44px;border-radius:8px;object-fit:cover}
+        .eb-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.eb-act form{margin:0;display:flex;gap:6px;align-items:center}.eb-send select{max-width:170px}
         .sd-stickers{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
         .sd-st{display:flex;flex-direction:column;align-items:center;gap:4px;width:84px;padding:6px;border:1px solid rgba(255,255,255,.12);border-radius:10px;cursor:pointer;font-size:11px;text-align:center}
         .sd-st img{width:64px;height:64px;object-fit:contain}
@@ -649,27 +875,27 @@ async function sendPage(req, res) {
         <div class="card">
             <form method="post" action="/dashboard/${guild.id}/send" id="sendForm">
                 ${formField({ label: t('send.channel'), input: channelSelect('channelId', '', guild, t) })}
-                ${formField({ label: t('send.text'), input: `<textarea class="input" name="text" rows="4" maxlength="2000"></textarea>` })}
+                ${formField({ label: t('send.text'), input: `<textarea class="input" name="text" rows="4" maxlength="2000">${esc(ed.text || '')}</textarea>` })}
                 <h2 class="card-title" style="margin-top:8px">${esc(t('send.embedSection'))} <span class="muted-inline">${esc(t('common.optional'))}</span></h2>
-                ${formField({ label: t('welcome.embedTitle'), input: textInput('embedTitle', '', 'maxlength="256"') })}
-                ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="embedBody" rows="4" maxlength="4000"></textarea>` })}
-                ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="${esc(sendColor)}">` })}
+                ${formField({ label: t('welcome.embedTitle'), input: textInput('embedTitle', ed.title || '', 'maxlength="256"') })}
+                ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="embedBody" rows="4" maxlength="4000">${esc(ed.body || '')}</textarea>` })}
+                ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="${esc(ed.color || sendColor)}">` })}
                 <div class="field"><span class="field-label">${esc(t('send.thumbFile'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
                     <input type="file" data-pick="embedThumb" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
-                    <input type="hidden" name="embedThumb" id="sd_embedThumb" value="">
+                    <input type="hidden" name="embedThumb" id="sd_embedThumb" value="${esc(ed.thumb || '')}">
                     <button type="button" class="btn btn-sm btn-ghost" data-clear="embedThumb" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
                     <span class="muted-inline">${esc(t('send.thumbHint'))}</span>
                 </div>
                 <div class="field"><span class="field-label">${esc(t('send.imageFile'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
                     <input type="file" data-pick="embedData" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
-                    <input type="hidden" name="embedData" id="sd_embedData" value="">
+                    <input type="hidden" name="embedData" id="sd_embedData" value="${esc(ed.image || '')}">
                     <button type="button" class="btn btn-sm btn-ghost" data-clear="embedData" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
                     <span class="muted-inline">${esc(t('send.imageHint'))}</span>
                 </div>
-                ${formField({ label: t('send.footerText'), input: textInput('embedFooter', guild.name || '', 'maxlength="200"') })}
+                ${formField({ label: t('send.footerText'), input: textInput('embedFooter', ed.id ? (ed.footer || '') : (guild.name || ''), 'maxlength="200"') })}
                 <div class="field"><span class="field-label">${esc(t('send.footerIcon'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
                     <input type="file" data-pick="embedFooterIcon" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
-                    <input type="hidden" name="embedFooterIcon" id="sd_embedFooterIcon" value="">
+                    <input type="hidden" name="embedFooterIcon" id="sd_embedFooterIcon" value="${esc(ed.footerIcon || '')}">
                     <button type="button" class="btn btn-sm btn-ghost" data-clear="embedFooterIcon" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
                     <span class="muted-inline">${esc(t('send.footerIconHint'))}</span>
                 </div>
@@ -677,9 +903,12 @@ async function sendPage(req, res) {
                     ${stickers.length ? `<div class="sd-stickers">${stickers.map((x) => `<label class="sd-st"><input type="checkbox" name="stickerIds" value="${esc(x.id)}"><img src="${esc(x.url)}" alt="${esc(x.name)}" loading="lazy"><span>${esc(x.name)}</span></label>`).join('')}</div>` : `<span class="muted-inline">${esc(t('send.noStickers'))}</span>`}
                     <span class="muted-inline">${esc(t('send.stickersHint'))}</span>
                 </div>
-                <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('send.btn'))}</button></div>
+                <input type="hidden" name="eid" value="${esc(ed.id || '')}">
+                ${formField({ label: t('eb.name'), input: textInput('saveName', ed.name || '', 'maxlength="60"') })}
+                <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('send.btn'))}</button> <button class="btn btn-ghost" type="submit" formaction="/dashboard/${guild.id}/send/save">${esc(t('eb.save'))}</button></div>
             </form>
         </div>
+        ${savedHtml}
         <script>
         (function(){var d=JSON.parse(document.getElementById('tplData').textContent);document.querySelectorAll('[data-tpl]').forEach(function(b){b.addEventListener('click',function(){
         var m=d.filter(function(x){return x.id===b.dataset.tpl})[0];if(!m)return;var f=document.getElementById('sendForm');
@@ -714,11 +943,78 @@ async function sendPage(req, res) {
     res.send(layout(req, { title: t('send.title'), content, active: 'send', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
 }
 
-async function sendPost(req, res) {
+const EMB_KEY = (gid) => `guild:${gid}:savedembeds`;
+async function loadSavedEmbeds(client, gid) {
+    try { let v = await client.db.get(EMB_KEY(gid), null); if (v && typeof v === 'object' && !Array.isArray(v) && 'value' in v) v = v.value; return Array.isArray(v) ? v : []; } catch { return []; }
+}
+const embImg = (v, max) => { const m = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(String(v || '')); return m && String(v).length <= max ? String(v) : ''; };
+function embRecord(b, id, old = {}) {
+    const title = String(b.embedTitle || '').slice(0, 256);
+    return {
+        id, name: String(b.saveName || '').trim().slice(0, 60) || title.slice(0, 60) || 'Embed', date: new Date().toISOString(),
+        text: String(b.text || '').slice(0, 2000), title, body: String(b.embedBody || '').slice(0, 4000),
+        color: /^#[0-9a-fA-F]{6}$/.test(String(b.embedColor || '')) ? String(b.embedColor) : '#3b82f6',
+        footer: String(b.embedFooter || '').slice(0, 200),
+        thumb: embImg(b.embedThumb, 120000), image: embImg(b.embedData, 420000), footerIcon: embImg(b.embedFooterIcon, 60000),
+        created: old.created || new Date().toISOString(),
+    };
+}
+async function embedSave(req, res) {
     const ctx = await loadGuildPage(req, res);
     if (!ctx) return;
     const { client, guild } = ctx;
-    const b = req.body || {};
+    const base = `/dashboard/${guild.id}/send`;
+    try {
+        const list = await loadSavedEmbeds(client, guild.id);
+        const eid = String(req.body?.eid || '');
+        const i = list.findIndex((x) => x.id === eid);
+        const id = i >= 0 ? eid : `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+        const rec = embRecord(req.body || {}, id, i >= 0 ? list[i] : {});
+        if (i >= 0) list[i] = rec; else { if (list.length >= 40) return res.redirect(`${base}?saved=0`); list.unshift(rec); }
+        await client.db.set(EMB_KEY(guild.id), list);
+        res.redirect(`${base}?edit=${id}&saved=1`);
+    } catch { res.redirect(`${base}?saved=0`); }
+}
+async function embedDup(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `/dashboard/${guild.id}/send`;
+    try {
+        const list = await loadSavedEmbeds(client, guild.id);
+        const o = list.find((x) => x.id === String(req.body?.id || ''));
+        if (!o || list.length >= 40) return res.redirect(`${base}?saved=0`);
+        list.unshift({ ...o, id: `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, name: `${o.name} (copy)`.slice(0, 60), date: new Date().toISOString() });
+        await client.db.set(EMB_KEY(guild.id), list);
+        res.redirect(`${base}?saved=dup`);
+    } catch { res.redirect(`${base}?saved=0`); }
+}
+async function embedDelete(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `/dashboard/${guild.id}/send`;
+    try {
+        const list = (await loadSavedEmbeds(client, guild.id)).filter((x) => x.id !== String(req.body?.id || ''));
+        await client.db.set(EMB_KEY(guild.id), list);
+        res.redirect(`${base}?saved=del`);
+    } catch { res.redirect(`${base}?saved=0`); }
+}
+async function embedSendSaved(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const list = await loadSavedEmbeds(ctx.client, ctx.guild.id);
+    const o = list.find((x) => x.id === String(req.body?.id || ''));
+    if (!o) return res.redirect(`/dashboard/${ctx.guild.id}/send?sent=0`);
+    return doSend(req, res, ctx, { channelId: req.body.channelId, text: o.text, embedTitle: o.title, embedBody: o.body, embedColor: o.color, embedFooter: o.footer, embedThumb: o.thumb, embedData: o.image, embedFooterIcon: o.footerIcon });
+}
+async function sendPost(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    return doSend(req, res, ctx, req.body || {});
+}
+async function doSend(req, res, ctx, b) {
+    const { client, guild } = ctx;
     const base = `/dashboard/${guild.id}/send`;
     try {
         const channel = guild.channels?.cache?.get(String(b.channelId || ''));
@@ -1683,6 +1979,13 @@ export function registerRoutes(app) {
     app.get('/dashboard/:guildId/rolepanels/:pid', requireAuth, rolePanelEdit);
     app.post('/dashboard/:guildId/rolepanels/:pid', requireAuth, express.urlencoded({ extended: false, limit: '2mb' }), rolePanelSave);
     app.post('/dashboard/:guildId/rolepanels/:pid/delete', requireAuth, rolePanelDelete);
+    app.get('/dashboard/:guildId/commands', requireAuth, commandsPage);
+    app.post('/dashboard/:guildId/commands', requireAuth, express.urlencoded({ extended: false, limit: '1mb' }), commandsSave);
+    app.post('/dashboard/:guildId/commands/remove', requireAuth, express.urlencoded({ extended: false }), commandsRemove);
+    app.post('/dashboard/:guildId/commands/restore', requireAuth, express.urlencoded({ extended: false }), commandsRestore);
+    app.get('/dashboard/:guildId/commands/custom', requireAuth, customCommandsPage);
+    app.post('/dashboard/:guildId/commands/custom', requireAuth, express.urlencoded({ extended: false }), customCommandSave);
+    app.post('/dashboard/:guildId/commands/custom/delete', requireAuth, express.urlencoded({ extended: false }), customCommandDelete);
     app.get('/dashboard/:guildId/welcome', requireAuth, welcomePage);
     app.post('/dashboard/:guildId/welcome', requireAuth, express.urlencoded({ extended: false }), welcomeSave);
     app.get('/dashboard/:guildId/moderation', requireAuth, moderationPage);
@@ -1696,6 +1999,10 @@ export function registerRoutes(app) {
     app.get('/dashboard/:guildId/templates/:tid', requireAuth, templatePreview);
     app.post('/dashboard/:guildId/templates/:tid', requireAuth, express.urlencoded({ extended: false }), templateApply);
     app.get('/dashboard/:guildId/send', requireAuth, sendPage);
+    app.post('/dashboard/:guildId/send/save', requireAuth, express.urlencoded({ extended: false, limit: '12mb' }), embedSave);
+    app.post('/dashboard/:guildId/send/saved/send', requireAuth, express.urlencoded({ extended: false }), embedSendSaved);
+    app.post('/dashboard/:guildId/send/saved/dup', requireAuth, express.urlencoded({ extended: false }), embedDup);
+    app.post('/dashboard/:guildId/send/saved/delete', requireAuth, express.urlencoded({ extended: false }), embedDelete);
     app.post('/dashboard/:guildId/send', requireAuth, express.urlencoded({ extended: false, limit: '12mb' }), sendPost);
     app.get('/dashboard/:guildId/rooms', requireAuth, roomsPage);
     app.post('/dashboard/:guildId/rooms', requireAuth, express.urlencoded({ extended: false }), roomsSave);
