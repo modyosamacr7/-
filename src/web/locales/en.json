@@ -363,5 +363,8 @@
   "eb.saved": "Saved ✅",
   "eb.deleted": "Deleted",
   "eb.duped": "Duplicated",
-  "eb.saveFail": "Could not save (limit 40 or error)"
+  "eb.saveFail": "Could not save (limit 40 or error)",
+  "tour.loadTpl": "Start from a saved template (Embed Builder)",
+  "tour.btnLabel": "Button text (optional, default: Register now)",
+  "tour.saveTpl": "Save as template"
 }
