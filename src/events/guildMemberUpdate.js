@@ -28,7 +28,24 @@ export default {
           }
         });
 
-        return;
+      }
+
+      if (oldMember.communicationDisabledUntilTimestamp !== newMember.communicationDisabledUntilTimestamp) {
+        const until = newMember.communicationDisabledUntilTimestamp;
+        await logEvent({
+          client: newMember.client,
+          guildId: newMember.guild.id,
+          eventType: 'member.timeout',
+          data: {
+            title: until && until > Date.now() ? '⏳ Member timed out' : '✅ Timeout removed',
+            lines: [
+              `**User:** ${newMember.user.toString()} (${newMember.user.tag})`,
+              until && until > Date.now() ? `**Until:** <t:${Math.floor(until / 1000)}:F>` : '**Timeout:** removed',
+            ],
+            thumbnail: newMember.user.displayAvatarURL({ dynamic: true }),
+            userId: newMember.user.id,
+          },
+        });
       }
 
       const added = newMember.roles.cache.filter((r) => !oldMember.roles.cache.has(r.id));
