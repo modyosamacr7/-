@@ -337,5 +337,16 @@
   "templates.confirm": "I understand, create them",
   "templates.apply": "Apply template",
   "templates.done": "Template applied.",
-  "templates.perm": "The bot needs Manage Channels and Manage Roles permissions."
+  "templates.perm": "The bot needs Manage Channels and Manage Roles permissions.",
+  "nav.logs": "Logs",
+  "nav.games": "Games",
+  "logs.title": "Logs",
+  "logs.sub": "The bot posts events in the log channel you choose. It never creates a new channel.",
+  "logs.channelHint": "If empty, logging is off.",
+  "games.title": "Games",
+  "games.sub": "Quick games for members. All under one command: /game. Turn any game on or off here.",
+  "games.xo": "XO (/game xo): play a friend or the bot",
+  "games.rps": "Rock paper scissors (/game rps): against the bot",
+  "games.guess": "Guess the number (/game guess): 1 to 100 in 7 tries",
+  "games.quiz": "Quick quiz (/game quiz): a general knowledge question in 20 seconds"
 }
