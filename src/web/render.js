@@ -78,6 +78,7 @@ export function layout(req, { title, content, active = '', guild = null, user = 
     ${item('overview', '', t('nav.overview'), 'home')}
     <div class="nav-group">${esc(t('nav.groupMod'))}</div>
     ${item('settings', '/settings', t('nav.settings'), 'gear')}
+    ${item('logs', '/logs', t('nav.logs'), 'chart')}
     ${item('moderation', '/moderation', t('nav.moderation'), 'shield')}
     ${item('tickets', '/tickets', t('nav.tickets'), 'ticket')}
     <div class="nav-group">${esc(t('nav.groupGeneral'))}</div>
@@ -85,6 +86,7 @@ export function layout(req, { title, content, active = '', guild = null, user = 
     ${item('leveling', '/leveling', t('nav.leveling'), 'chart')}
     ${item('economy', '/economy', t('nav.economy'), 'coin')}
     ${item('giveaways', '/giveaways', t('nav.giveaways'), 'cup')}
+    ${item('games', '/games', t('nav.games'), 'bolt')}
     ${item('templates', '/templates', t('nav.templates'), 'tag')}
     ${item('send', '/send', t('nav.send'), 'send')}
     ${item('rooms', '/rooms', t('nav.rooms'), 'mic', true)}

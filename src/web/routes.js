@@ -299,10 +299,6 @@ async function settingsPage(req, res) {
             ${formField({ label: t('settings.prefix'), hint: t('settings.prefixHint'), input: textInput('prefix', config.prefix || '!', 'maxlength="5"') })}
             ${formField({ label: t('settings.modRole'), input: roleSelect('modRole', config.modRole || '', guild, t) })}
             ${formField({ label: t('settings.adminRole'), input: roleSelect('adminRole', config.adminRole || '', guild, t) })}
-            ${formField({ label: t('settings.logChannel'), input: channelSelect('auditChannel', config.logging?.channels?.audit || '', guild, t) })}
-            <h2 class="card-title" style="margin-top:22px">${esc(t('settings.logEvents'))}</h2>
-            <p class="page-sub">${esc(t('settings.logEventsHint'))}</p>
-            ${LOG_TOGGLES.map((x) => checkField(logToggleField(x.key), x[req.locale === 'en' ? 'en' : 'ar'], config.logging?.enabledEvents?.[x.key] !== false)).join('')}
             <h2 class="card-title" style="margin-top:22px">${esc(t('settings.botLang'))}</h2>
             <select class="input" name="botLang"><option value="ar" ${botLang === 'ar' ? 'selected' : ''}>العربية</option><option value="en" ${botLang === 'en' ? 'selected' : ''}>English</option></select>
             <p class="page-sub">${esc(t('settings.botLangHint'))}</p>
@@ -325,7 +321,7 @@ async function settingsSave(req, res) {
     const ctx = await loadGuildPage(req, res);
     if (!ctx) return;
     const { client, guild } = ctx;
-    const { prefix, modRole, adminRole, auditChannel } = req.body || {};
+    const { prefix, modRole, adminRole } = req.body || {};
     try {
         const b = req.body || {};
         const ids = (v) => [].concat(v || []).map(String).filter((id) => guild.roles?.cache?.has(id));
@@ -337,15 +333,89 @@ async function settingsSave(req, res) {
             prefix: String(prefix || '!').slice(0, 5),
             modRole: modRole || null,
             adminRole: adminRole || null,
-            logging: {
-                channels: { ...((await getGuildConfig(client, guild.id)).logging?.channels || {}), audit: auditChannel || null },
-                enabled: !!auditChannel,
-                enabledEvents: Object.fromEntries(LOG_TOGGLES.map((x) => [x.key, !!b[logToggleField(x.key)]])),
-            },
         });
         res.redirect(`/dashboard/${guild.id}/settings?saved=1`);
     } catch {
         res.redirect(`/dashboard/${guild.id}/settings?saved=0`);
+    }
+}
+
+
+async function logsPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const config = await getGuildConfig(client, guild.id);
+    const saved = req.query.saved === '1';
+    const content = `
+        <h1 class="page-title">${esc(t('logs.title'))}</h1>
+        <p class="page-sub">${esc(t('logs.sub'))}</p>
+        ${saved ? notice(t('common.saved'), 'good') : ''}
+        <div class="card">
+        <form method="post" action="/dashboard/${guild.id}/logs">
+            ${formField({ label: t('settings.logChannel'), hint: t('logs.channelHint'), input: channelSelect('auditChannel', config.logging?.channels?.audit || '', guild, t) })}
+            <h2 class="card-title" style="margin-top:22px">${esc(t('settings.logEvents'))}</h2>
+            <p class="page-sub">${esc(t('settings.logEventsHint'))}</p>
+            ${LOG_TOGGLES.map((x) => checkField(logToggleField(x.key), x[req.locale === 'en' ? 'en' : 'ar'], config.logging?.enabledEvents?.[x.key] !== false)).join('')}
+            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
+        </form>
+        </div>`;
+    res.send(layout(req, { title: t('logs.title'), content, active: 'logs', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function logsSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    try {
+        const b = req.body || {};
+        const auditChannel = b.auditChannel || null;
+        await patchGuildConfig(client, guild.id, {
+            logging: {
+                channels: { ...((await getGuildConfig(client, guild.id)).logging?.channels || {}), audit: auditChannel },
+                enabled: !!auditChannel,
+                enabledEvents: Object.fromEntries(LOG_TOGGLES.map((x) => [x.key, !!b[logToggleField(x.key)]])),
+            },
+        });
+        res.redirect(`/dashboard/${guild.id}/logs?saved=1`);
+    } catch {
+        res.redirect(`/dashboard/${guild.id}/logs?saved=0`);
+    }
+}
+
+const GAME_KEYS = ['xo', 'rps', 'guess', 'quiz'];
+
+async function gamesPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const t = req.t;
+    const config = await getGuildConfig(client, guild.id);
+    const saved = req.query.saved === '1';
+    const content = `
+        <h1 class="page-title">${esc(t('games.title'))}</h1>
+        <p class="page-sub">${esc(t('games.sub'))}</p>
+        ${saved ? notice(t('common.saved'), 'good') : ''}
+        <div class="card">
+        <form method="post" action="/dashboard/${guild.id}/games">
+            ${GAME_KEYS.map((k) => checkField('game_' + k, t('games.' + k), config.games?.[k] !== false)).join('')}
+            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('common.save'))}</button></div>
+        </form>
+        </div>`;
+    res.send(layout(req, { title: t('games.title'), content, active: 'games', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function gamesSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    try {
+        const b = req.body || {};
+        await patchGuildConfig(client, guild.id, { games: Object.fromEntries(GAME_KEYS.map((k) => [k, !!b['game_' + k]])) });
+        res.redirect(`/dashboard/${guild.id}/games?saved=1`);
+    } catch {
+        res.redirect(`/dashboard/${guild.id}/games?saved=0`);
     }
 }
 
@@ -436,7 +506,7 @@ async function sendPage(req, res) {
         var m=d.filter(function(x){return x.id===b.dataset.tpl})[0];if(!m)return;var f=document.getElementById('sendForm');
         f.elements.embedTitle.value=m.t.title;f.elements.embedBody.value=m.t.body;f.elements.embedColor.value=m.color;f.elements.embedBody.scrollIntoView({block:'center'});});});})();
         (function(){var F=document.getElementById('sendForm');
-        var cfg={embedThumb:{max:256,type:'image/png',prev:'pvThumb'},embedData:{max:1600,type:'image/jpeg',prev:'pvImage'},embedFooterIcon:{max:128,type:'image/png',prev:'pvFootIcon'}};
+        var cfg={embedThumb:{max:256,type:'image/png',budget:90000,prev:'pvThumb'},embedData:{max:1600,type:'image/jpeg',budget:380000,prev:'pvImage'},embedFooterIcon:{max:128,type:'image/png',budget:40000,prev:'pvFootIcon'}};
         function $(i){return document.getElementById(i)}
         function render(){var ti=F.elements.embedTitle.value,bo=F.elements.embedBody.value,ft=F.elements.embedFooter.value;
         $('pvTitle').textContent=ti;$('pvTitle').style.display=ti?'':'none';$('pvBody').textContent=bo;$('pvBody').style.display=bo?'':'none';
@@ -450,12 +520,16 @@ async function sendPage(req, res) {
         document.querySelectorAll('[data-clear]').forEach(function(c){c.addEventListener('click',function(){var k=c.dataset.clear;F.elements[k].value='';F.querySelector('[data-pick='+k+']').value='';render();});});
         document.querySelectorAll('[data-pick]').forEach(function(f){var k=f.dataset.pick,o=cfg[k];f.addEventListener('change',function(){var file=f.files[0];if(!file){F.elements[k].value='';render();return;}
         var img=new Image(),u=URL.createObjectURL(file);img.onerror=function(){F.elements[k].value='';f.value='';render();alert('Unsupported image');};
-        img.onload=function(){var sc=Math.min(1,o.max/Math.max(img.width,img.height)),w=Math.round(img.width*sc),h=Math.round(img.height*sc);
+        img.onload=function(){var sc=Math.min(1,o.max/Math.max(img.width,img.height)),type=o.type,q=0.85,out='',n=0;
+        do{var w=Math.max(1,Math.round(img.width*sc)),h=Math.max(1,Math.round(img.height*sc));
         var cv=document.createElement('canvas');cv.width=w;cv.height=h;var x=cv.getContext('2d');
-        if(o.type==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,w,h);}
-        x.drawImage(img,0,0,w,h);var out=cv.toDataURL(o.type,0.85),q=0.85;
-        while(o.type==='image/jpeg'&&out.length>3000000&&q>0.4){q-=0.15;out=cv.toDataURL(o.type,q);}
-        F.elements[k].value=out;URL.revokeObjectURL(u);render();};img.src=u;});});
+        if(type==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,w,h);}
+        x.drawImage(img,0,0,w,h);out=cv.toDataURL(type,q);n++;
+        if(out.length>o.budget){if(type==='image/png'){type='image/jpeg';}else if(q>0.55){q-=0.15;}else{sc*=0.8;q=0.8;}}}
+        while(out.length>o.budget&&n<14);
+        F.elements[k].value=out.length>o.budget?'':out;URL.revokeObjectURL(u);render();};img.src=u;});});
+        F.addEventListener('submit',function(e){var tot=0;Array.prototype.forEach.call(F.elements,function(el){if(el.name&&el.type!=='file'&&el.value)tot+=el.value.length;});
+        if(tot>800000){e.preventDefault();alert('حجم الصور كبير على السيرفر. شيل صورة أو اختار صورة أصغر.\\nThe images are too large. Remove one or pick smaller images.');}});
         render();})();
         </script>`;
     res.send(layout(req, { title: t('send.title'), content, active: 'send', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
@@ -1027,8 +1101,8 @@ async function ticketsPage(req, res) {
         ${unlocked ? '' : notice(t('tickets.vipNote'), 'warn')}
         <script>
         (function(){var f=document.getElementById('tpFile');if(!f)return;f.addEventListener('change',function(){var file=f.files[0];if(!file)return;
-        var img=new Image(),u=URL.createObjectURL(file);img.onload=function(){var w=Math.min(1100,img.width),h=Math.round(img.height*w/img.width);
-        var c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);var d=c.toDataURL('image/jpeg',0.82);
+        var img=new Image(),u=URL.createObjectURL(file);img.onload=function(){var sc=Math.min(1,1100/img.width),q=0.82,d='',n=0;
+        do{var w=Math.round(img.width*sc),h=Math.round(img.height*sc);var c=document.createElement('canvas');c.width=w;c.height=h;var cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,w,h);cx.drawImage(img,0,0,w,h);d=c.toDataURL('image/jpeg',q);n++;if(d.length>420000){if(q>0.55)q-=0.15;else{sc*=0.8;q=0.8;}}}while(d.length>420000&&n<14);
         document.getElementById('tpData').value=d;var p=document.getElementById('tpPrev');p.src=d;p.hidden=false;};img.src=u;});})();
         </script>`;
     res.send(layout(req, { title: t('tickets.title'), content, active: 'tickets', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
@@ -1421,6 +1495,10 @@ export function registerRoutes(app) {
     app.get('/dashboard/:guildId', requireAuth, overviewPage);
     app.get('/dashboard/:guildId/settings', requireAuth, settingsPage);
     app.post('/dashboard/:guildId/settings', requireAuth, express.urlencoded({ extended: false }), settingsSave);
+    app.get('/dashboard/:guildId/logs', requireAuth, logsPage);
+    app.post('/dashboard/:guildId/logs', requireAuth, express.urlencoded({ extended: false }), logsSave);
+    app.get('/dashboard/:guildId/games', requireAuth, gamesPage);
+    app.post('/dashboard/:guildId/games', requireAuth, express.urlencoded({ extended: false }), gamesSave);
     app.get('/dashboard/:guildId/welcome', requireAuth, welcomePage);
     app.post('/dashboard/:guildId/welcome', requireAuth, express.urlencoded({ extended: false }), welcomeSave);
     app.get('/dashboard/:guildId/moderation', requireAuth, moderationPage);
