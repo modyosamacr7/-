@@ -87,6 +87,8 @@
   "settings.prefixHint": "Example: ! or ?",
   "settings.modRole": "Moderator role",
   "settings.adminRole": "Admin role",
+  "settings.logEvents": "Log events",
+  "settings.logEventsHint": "Choose what the bot posts in the log channel above. It never creates a new channel.",
   "settings.logChannel": "General log channel",
   "settings.idHint": "Channel or role ID",
   "welcome.title": "Welcome and auto roles",

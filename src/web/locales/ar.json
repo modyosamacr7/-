@@ -87,6 +87,8 @@
   "settings.prefixHint": "مثال: ! أو ?",
   "settings.modRole": "رتبة المشرفين",
   "settings.adminRole": "رتبة الإدارة",
+  "settings.logEvents": "أحداث اللوج",
+  "settings.logEventsHint": "اختار إيه اللي البوت يبعته في روم اللوج فوق. من غير ما يعمل روم جديد.",
   "settings.logChannel": "قناة السجل العام",
   "settings.idHint": "معرّف (ID) القناة أو الرتبة",
   "welcome.title": "الترحيب والأدوار التلقائية",
