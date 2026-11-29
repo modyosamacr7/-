@@ -12,6 +12,8 @@ import { loadTournaments, saveTournaments, newId, announcement, toCsv, countryLa
 import { registerAdmin } from './admin.js';
 import { MESSAGE_TEMPLATES, SERVER_TEMPLATES, getServerTemplate, countTemplate, applyServerTemplate } from '../services/templates.js';
 import { loadPanel, savePanel, publishPanel, MAX_TYPES, validEmoji } from '../services/ticketPanel.js';
+import { loadPanels, savePanels, newPanelId, publishRolePanel, MAX_BUTTONS, MAX_PANELS } from '../services/rolePanel.js';
+import { validEmoji as validEmojiRp } from '../services/ticketPanel.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
 import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon } from './render.js';
@@ -417,6 +419,183 @@ async function gamesSave(req, res) {
     } catch {
         res.redirect(`/dashboard/${guild.id}/games?saved=0`);
     }
+}
+
+
+// ---------- role panels (get-roles buttons) ----------
+
+const RP_STYLES = [['blue', 'أزرق', 'Blue'], ['grey', 'رمادي', 'Grey'], ['green', 'أخضر', 'Green'], ['red', 'أحمر', 'Red']];
+const rpBase = (guild) => `/dashboard/${guild.id}/rolepanels`;
+
+async function rolePanelsPage(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const L = (ar, en) => (req.locale === 'en' ? en : ar);
+    const panels = await loadPanels(client, guild.id);
+    const sv = req.query.saved;
+    const msg = sv === 'del' ? notice(L('تم حذف اللوحة.', 'Panel deleted.'), 'good') : '';
+    const cards = panels.map((p) => `<div class="card"><h2 class="card-title">${esc(p.title || L('لوحة بدون عنوان', 'Untitled panel'))}</h2>
+        <p class="page-sub">${esc(L(`${(p.buttons || []).length} زر`, `${(p.buttons || []).length} buttons`))} ${p.messageId ? '· ' + esc(L('منشورة', 'published')) : '· ' + esc(L('لسه ما اتنشرتش', 'not published yet'))}</p>
+        <div class="form-actions"><a class="btn btn-primary btn-sm" href="${rpBase(guild)}/${esc(p.id)}">${esc(L('تعديل', 'Edit'))}</a>
+        <form method="post" action="${rpBase(guild)}/${esc(p.id)}/delete" style="display:inline" onsubmit="return confirm('${esc(L('تحذف اللوحة؟', 'Delete this panel?'))}')"><button class="btn btn-sm" type="submit">${esc(L('حذف', 'Delete'))}</button></form></div></div>`).join('');
+    const content = `
+        <h1 class="page-title">${esc(L('لوحات الرتب', 'Role panels'))}</h1>
+        <p class="page-sub">${esc(L('رسالة فيها أزرار، العضو يدوس على الزر ياخد الرتبة، ويدوس تاني تتشال منه. اعمل لوحة، اختار الأزرار والرتب، وانشرها في أي روم.', 'A message with buttons. Members click a button to get the role and click again to remove it. Build a panel, pick buttons and roles, and publish it to any channel.'))}</p>
+        ${msg}
+        ${cards || `<div class="card"><p class="page-sub">${esc(L('مفيش لوحات لسه.', 'No panels yet.'))}</p></div>`}
+        <form method="post" action="${rpBase(guild)}/new"><div class="form-actions"><button class="btn btn-primary" type="submit">${esc(L('+ لوحة جديدة', '+ New panel'))}</button></div></form>`;
+    res.send(layout(req, { title: L('لوحات الرتب', 'Role panels'), content, active: 'rolepanels', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function rolePanelNew(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const panels = await loadPanels(client, guild.id);
+    if (panels.length >= MAX_PANELS) return res.redirect(rpBase(guild));
+    const p = { id: newPanelId(), title: 'CHOOSE YOUR ROLES | اختر أدوارك', description: '', color: '#3b82f6', footer: '', mode: 'multi', perRow: 3, buttons: [], channelId: '' };
+    panels.push(p);
+    await savePanels(client, guild.id, panels);
+    res.redirect(`${rpBase(guild)}/${p.id}`);
+}
+
+async function rolePanelEdit(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const L = (ar, en) => (req.locale === 'en' ? en : ar);
+    const t = req.t;
+    const panels = await loadPanels(client, guild.id);
+    const panel = panels.find((p) => p.id === req.params.pid);
+    if (!panel) return res.redirect(rpBase(guild));
+    const sv = req.query.saved;
+    const msgs = { 1: notice(t('common.saved'), 'good'), pub: notice(L('تم نشر اللوحة في الروم.', 'Panel published to the channel.'), 'good'), nochan: notice(L('اختار الروم الأول.', 'Choose a channel first.'), 'bad'), nobtn: notice(L('ضيف زر واحد على الأقل (اسم + رتبة).', 'Add at least one button (label + role).'), 'bad'), noperm: notice(L('البوت مش عنده صلاحية يبعت في الروم ده (Send Messages, Embed Links, Attach Files).', 'The bot cannot post in that channel (needs Send Messages, Embed Links, Attach Files).'), 'bad'), 0: notice(t('send.fail'), 'bad') };
+    const btns = panel.buttons || [];
+    const rows = [];
+    for (let i = 0; i < MAX_BUTTONS; i++) {
+        const b = btns[i] || {};
+        const filled = !!b.label;
+        if (!filled && i > btns.length + 1) continue;
+        rows.push(`<details class="tp-type" ${filled ? '' : (i === btns.length ? 'open' : '')}>
+            <summary class="tp-sum">${esc(filled ? `${b.emoji || ''} ${b.label}`.trim() : L('زر جديد', 'New button'))}</summary>
+            <div class="tp-body">
+                <div class="tp-two">
+                    ${formField({ label: L('الأيقونة (إيموجي)', 'Icon (emoji)'), input: textInput(`b${i}_emoji`, b.emoji || '', 'maxlength="64" dir="ltr"') })}
+                    ${formField({ label: L('اسم الزر', 'Button label'), input: textInput(`b${i}_label`, b.label || '', 'maxlength="80"') })}
+                </div>
+                ${formField({ label: L('لون الزر', 'Button colour'), input: `<select class="input" name="b${i}_style">${RP_STYLES.map(([k, ar, en]) => `<option value="${k}" ${(b.style || 'blue') === k ? 'selected' : ''}>${esc(L(ar, en))}</option>`).join('')}</select>` })}
+                ${formField({ label: L('الرتبة اللي الزر بيديها', 'Role this button gives'), input: roleSelect(`b${i}_role`, b.roleId || '', guild, t) })}
+                <p class="muted-inline">${esc(L('سيب الاسم فاضي عشان تمسح الزر.', 'Leave the label empty to remove the button.'))}</p>
+            </div>
+        </details>`);
+    }
+    const bannerNow = panel.bannerData || panel.bannerUrl || '';
+    const content = `
+        <h1 class="page-title">${esc(L('لوحة رتب', 'Role panel'))}</h1>
+        <p class="page-sub"><a href="${rpBase(guild)}">← ${esc(L('كل اللوحات', 'All panels'))}</a></p>
+        ${msgs[sv] || ''}
+        <form method="post" action="${rpBase(guild)}/${esc(panel.id)}" id="rpForm">
+        <div class="card">
+            ${formField({ label: L('الروم اللي هتتنشر فيه', 'Channel to publish in'), input: channelSelect('channelId', panel.channelId || '', guild, t) })}
+            ${formField({ label: t('welcome.embedTitle'), input: textInput('title', panel.title || '', 'maxlength="256"') })}
+            ${formField({ label: t('welcome.embedBody'), input: `<textarea class="input" name="description" rows="8" maxlength="3500">${esc(panel.description || '')}</textarea>` })}
+            ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="color" value="${esc(panel.color || '#3b82f6')}">` })}
+            ${formField({ label: L('نص الفوتر (فاضي = اسم السيرفر)', 'Footer text (empty = server name)'), input: textInput('footer', panel.footer || '', 'maxlength="100"') })}
+            <div class="field"><span class="field-label">${esc(L('صورة البانر الكبيرة', 'Big banner image'))}</span>
+                <img class="tp-banner" id="rpPrev" ${bannerNow ? `src="${esc(bannerNow)}"` : 'hidden'} alt="">
+                <input type="file" id="rpFile" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
+                <input type="hidden" name="bannerData" id="rpData" value="">
+                <label class="tp-chk"><input type="checkbox" name="bannerClear" value="1"> <span>${esc(L('شيل الصورة', 'Remove the image'))}</span></label>
+                <span class="muted-inline">${esc(L('الصورة بتتصغر تلقائي.', 'The image is shrunk automatically.'))}</span>
+            </div>
+            ${formField({ label: L('نظام الاختيار', 'Selection mode'), input: `<select class="input" name="mode"><option value="multi" ${panel.mode !== 'single' ? 'selected' : ''}>${esc(L('اختيار متعدد (ياخد أكتر من رتبة)', 'Multiple (can hold several roles)'))}</option><option value="single" ${panel.mode === 'single' ? 'selected' : ''}>${esc(L('اختيار واحد (رتبة واحدة بس من اللوحة)', 'Single (only one role from this panel)'))}</option></select>` })}
+            ${formField({ label: L('عدد الأزرار في الصف', 'Buttons per row'), input: `<select class="input" name="perRow">${[1, 2, 3, 4, 5].map((n) => `<option ${Number(panel.perRow || 3) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>` })}
+        </div>
+        <div class="card">
+            <h2 class="card-title">${esc(L('الأزرار', 'Buttons'))}</h2>
+            ${rows.join('')}
+            <p class="muted-inline">${esc(L('بعد الحفظ بيظهر خانة زر جديد. أقصى عدد 25.', 'After saving, a new empty button slot appears. Maximum 25.'))}</p>
+        </div>
+        <div class="form-actions tp-actions">
+            <button class="btn btn-primary" type="submit" name="act" value="save">${esc(t('common.save'))}</button>
+            <button class="btn" type="submit" name="act" value="publish">${esc(L('حفظ ونشر', 'Save and publish'))}</button>
+        </div>
+        </form>
+        <script>
+        (function(){var F=document.getElementById('rpForm'),f=document.getElementById('rpFile');
+        f.addEventListener('change',function(){var file=f.files[0];if(!file)return;var img=new Image(),u=URL.createObjectURL(file);
+        img.onload=function(){var sc=Math.min(1,1600/Math.max(img.width,img.height)),q=0.85,d='',n=0,type='image/jpeg';
+        do{var w=Math.max(1,Math.round(img.width*sc)),h=Math.max(1,Math.round(img.height*sc));var c=document.createElement('canvas');c.width=w;c.height=h;var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(img,0,0,w,h);d=c.toDataURL(type,q);n++;
+        if(d.length>380000){if(q>0.55)q-=0.15;else{sc*=0.8;q=0.8;}}}while(d.length>380000&&n<14);
+        document.getElementById('rpData').value=d.length>380000?'':d;var p=document.getElementById('rpPrev');p.src=d;p.hidden=false;URL.revokeObjectURL(u);};img.src=u;});
+        F.addEventListener('submit',function(e){var tot=0;Array.prototype.forEach.call(F.elements,function(el){if(el.name&&el.type!=='file'&&el.value)tot+=el.value.length;});
+        if(tot>800000){e.preventDefault();alert('الصورة كبيرة. اختار صورة أصغر.\\nThe image is too large. Pick a smaller one.');}});})();
+        </script>`;
+    res.send(layout(req, { title: L('لوحة رتب', 'Role panel'), content, active: 'rolepanels', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+}
+
+async function rolePanelSave(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const b = req.body || {};
+    const base = `${rpBase(guild)}/${req.params.pid}`;
+    try {
+        const panels = await loadPanels(client, guild.id);
+        const panel = panels.find((p) => p.id === req.params.pid);
+        if (!panel) return res.redirect(rpBase(guild));
+        const buttons = [];
+        for (let i = 0; i < MAX_BUTTONS; i++) {
+            const label = String(b[`b${i}_label`] || '').trim().slice(0, 80);
+            if (!label) continue;
+            const roleId = /^\d{5,25}$/.test(String(b[`b${i}_role`] || '')) ? String(b[`b${i}_role`]) : '';
+            buttons.push({ label, emoji: validEmojiRp(b[`b${i}_emoji`]), style: ['blue', 'grey', 'green', 'red'].includes(b[`b${i}_style`]) ? b[`b${i}_style`] : 'blue', roleId });
+        }
+        panel.buttons = buttons;
+        panel.channelId = /^\d{5,25}$/.test(String(b.channelId || '')) ? String(b.channelId) : '';
+        panel.title = String(b.title || '').slice(0, 256);
+        panel.description = String(b.description || '').slice(0, 3500);
+        panel.color = /^#[0-9a-fA-F]{6}$/.test(String(b.color || '')) ? String(b.color) : '#3b82f6';
+        panel.footer = String(b.footer || '').slice(0, 100);
+        panel.mode = b.mode === 'single' ? 'single' : 'multi';
+        panel.perRow = Math.min(5, Math.max(1, parseInt(b.perRow, 10) || 3));
+        if (b.bannerClear) { panel.bannerData = ''; panel.bannerUrl = ''; }
+        else if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(b.bannerData || '')) && b.bannerData.length < 900000) panel.bannerData = b.bannerData;
+        await savePanels(client, guild.id, panels);
+        if (b.act === 'publish') {
+            if (!panel.channelId) return res.redirect(`${base}?saved=nochan`);
+            if (!buttons.some((x) => x.roleId)) return res.redirect(`${base}?saved=nobtn`);
+            const ch = guild.channels?.cache?.get(panel.channelId);
+            const me = guild.members?.me;
+            if (!ch || (me && !ch.permissionsFor(me)?.has(['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles']))) return res.redirect(`${base}?saved=noperm`);
+            panel.messageId = await publishRolePanel(guild, panel);
+            panel.messageChannelId = panel.channelId;
+            await savePanels(client, guild.id, panels);
+            return res.redirect(`${base}?saved=pub`);
+        }
+        res.redirect(`${base}?saved=1`);
+    } catch (err) {
+        req.app.locals.logger?.warn?.('role panel save failed', { error: err?.message });
+        res.redirect(`${base}?saved=0`);
+    }
+}
+
+async function rolePanelDelete(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    try {
+        const panels = await loadPanels(client, guild.id);
+        const p = panels.find((x) => x.id === req.params.pid);
+        if (p?.messageId && p.messageChannelId) {
+            const ch = guild.channels?.cache?.get(p.messageChannelId);
+            const m = await ch?.messages?.fetch?.(p.messageId).catch(() => null);
+            await m?.delete?.().catch(() => {});
+        }
+        await savePanels(client, guild.id, panels.filter((x) => x.id !== req.params.pid));
+    } catch { /* ignore */ }
+    res.redirect(`${rpBase(guild)}?saved=del`);
 }
 
 
@@ -1499,6 +1678,11 @@ export function registerRoutes(app) {
     app.post('/dashboard/:guildId/logs', requireAuth, express.urlencoded({ extended: false }), logsSave);
     app.get('/dashboard/:guildId/games', requireAuth, gamesPage);
     app.post('/dashboard/:guildId/games', requireAuth, express.urlencoded({ extended: false }), gamesSave);
+    app.get('/dashboard/:guildId/rolepanels', requireAuth, rolePanelsPage);
+    app.post('/dashboard/:guildId/rolepanels/new', requireAuth, rolePanelNew);
+    app.get('/dashboard/:guildId/rolepanels/:pid', requireAuth, rolePanelEdit);
+    app.post('/dashboard/:guildId/rolepanels/:pid', requireAuth, express.urlencoded({ extended: false, limit: '2mb' }), rolePanelSave);
+    app.post('/dashboard/:guildId/rolepanels/:pid/delete', requireAuth, rolePanelDelete);
     app.get('/dashboard/:guildId/welcome', requireAuth, welcomePage);
     app.post('/dashboard/:guildId/welcome', requireAuth, express.urlencoded({ extended: false }), welcomeSave);
     app.get('/dashboard/:guildId/moderation', requireAuth, moderationPage);
