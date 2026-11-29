@@ -252,6 +252,23 @@ export async function getEmbedColor(client, guildId) {
     return (await getGuildLook(client, guildId)).color || '#3b82f6';
 }
 
+const LOG_TOGGLES = [
+    { key: 'command.use', ar: 'تأكيد بعد كل أمر بينفذ', en: 'Confirmation after every command' },
+    { key: 'moderation.*', ar: 'إجراءات الإدارة (حظر، طرد، كتم، تحذير، مسح)', en: 'Moderation actions (ban, kick, mute, warn, purge)' },
+    { key: 'member.join', ar: 'دخول عضو', en: 'Member joined' },
+    { key: 'member.leave', ar: 'خروج عضو', en: 'Member left' },
+    { key: 'member.ban', ar: 'حظر / فك حظر من ديسكورد', en: 'Bans and unbans done in Discord' },
+    { key: 'member.roles', ar: 'تغيير رتب عضو', en: 'Member role changes' },
+    { key: 'member.namechange', ar: 'تغيير اللقب', en: 'Nickname changes' },
+    { key: 'message.delete', ar: 'رسائل اتمسحت', en: 'Deleted messages' },
+    { key: 'message.edit', ar: 'رسائل اتعدلت', en: 'Edited messages' },
+    { key: 'role.create', ar: 'رتبة جديدة', en: 'Role created' },
+    { key: 'role.delete', ar: 'رتبة اتمسحت', en: 'Role deleted' },
+    { key: 'channel.create', ar: 'قناة جديدة', en: 'Channel created' },
+    { key: 'channel.delete', ar: 'قناة اتمسحت', en: 'Channel deleted' },
+];
+function logToggleField(key) { return 'log_' + key.replace(/[^a-z]/gi, '_'); }
+
 async function settingsPage(req, res) {
     const ctx = await loadGuildPage(req, res);
     if (!ctx) return;
@@ -271,6 +288,9 @@ async function settingsPage(req, res) {
             ${formField({ label: t('settings.modRole'), input: roleSelect('modRole', config.modRole || '', guild, t) })}
             ${formField({ label: t('settings.adminRole'), input: roleSelect('adminRole', config.adminRole || '', guild, t) })}
             ${formField({ label: t('settings.logChannel'), input: channelSelect('auditChannel', config.logging?.channels?.audit || '', guild, t) })}
+            <h2 class="card-title" style="margin-top:22px">${esc(t('settings.logEvents'))}</h2>
+            <p class="page-sub">${esc(t('settings.logEventsHint'))}</p>
+            ${LOG_TOGGLES.map((x) => checkField(logToggleField(x.key), x[req.locale === 'en' ? 'en' : 'ar'], config.logging?.enabledEvents?.[x.key] !== false)).join('')}
             <h2 class="card-title" style="margin-top:22px">${esc(t('settings.botLang'))}</h2>
             <select class="input" name="botLang"><option value="ar" ${botLang === 'ar' ? 'selected' : ''}>العربية</option><option value="en" ${botLang === 'en' ? 'selected' : ''}>English</option></select>
             <p class="page-sub">${esc(t('settings.botLangHint'))}</p>
@@ -305,7 +325,11 @@ async function settingsSave(req, res) {
             prefix: String(prefix || '!').slice(0, 5),
             modRole: modRole || null,
             adminRole: adminRole || null,
-            logging: { channels: { audit: auditChannel || null } },
+            logging: {
+                channels: { ...((await getGuildConfig(client, guild.id)).logging?.channels || {}), audit: auditChannel || null },
+                enabled: !!auditChannel,
+                enabledEvents: Object.fromEntries(LOG_TOGGLES.map((x) => [x.key, !!b[logToggleField(x.key)]])),
+            },
         });
         res.redirect(`/dashboard/${guild.id}/settings?saved=1`);
     } catch {
