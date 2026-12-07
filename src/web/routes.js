@@ -19,7 +19,7 @@ import { registerCommands as registerSlashCommands } from '../handlers/loaders/c
 import { COMMANDS_AR } from '../config/commands/commandLocalizations.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
-import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon } from './render.js';
+import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon, eyebrow, sectionHead, tile } from './render.js';
 
 // Permissions the bot's commands actually use (grounded in src/commands):
 // ManageGuild, ManageChannels, ManageRoles, Kick/Ban/ModerateMembers,
@@ -132,41 +132,96 @@ function landingPage(req, res) {
         ['3', t('landing.step3T'), t('landing.step3D')],
     ];
     const ctaHref = req.user ? '/dashboard' : '/login';
+    const tourHref = req.user ? '/dashboard' : '/login';
+    const faq = [
+        [t('landing.faq1Q'), t('landing.faq1A')],
+        [t('landing.faq2Q'), t('landing.faq2A')],
+        [t('landing.faq3Q'), t('landing.faq3A')],
+    ];
     const content = `
-    <section class="hero hero-xl">
-        <img class="hero-logo" src="/static/logo-full.webp" alt="raze • system">
-        <h1>${esc(t('landing.heroTitle'))}</h1>
-        <p>${esc(t('landing.heroSubtitle'))}</p>
-        <div class="hero-actions">
-            <a class="btn btn-primary btn-lg" href="${ctaHref}">${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</a>
-            <a class="btn btn-lg" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}</a>
+    <section class="hero">
+        <div class="hero-inner hero-xl">
+            ${eyebrow(t('landing.heroEyebrow'))}
+            <h1 class="hero-title">${esc(t('landing.heroTitle'))}</h1>
+            <p class="hero-sub">${esc(t('landing.heroSubtitle'))}</p>
+            <div class="hero-actions">
+                <a class="btn btn-primary btn-lg" href="${ctaHref}">${icon('bolt', 18)}<span>${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</span></a>
+                <a class="btn btn-lg" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}${icon('chev', 16)}</a>
+            </div>
         </div>
     </section>
-    <section class="landing-stats">
-        ${stat(nGuilds, t('landing.statServers'))}${stat(nMembers.toLocaleString('en'), t('landing.statMembers'))}${stat(nCmds + '+', t('landing.statCommands'))}${stat(formatUptime(process.uptime()), t('landing.statUptime'))}
+    <section class="section" style="border-top:none;padding-top:34px">
+        <div class="section-inner">
+            <div class="landing-stats">
+                ${stat(nGuilds, t('landing.statServers'))}${stat(nMembers.toLocaleString('en'), t('landing.statMembers'))}${stat(nCmds + '+', t('landing.statCommands'))}${stat(formatUptime(process.uptime()), t('landing.statUptime'))}
+            </div>
+        </div>
     </section>
-    <h2 class="section-title">${esc(t('landing.stepsTitle'))}</h2>
-    <section class="grid grid-3">
-        ${steps.map(([n, title, body]) => `<div class="card step-card"><div class="step-num">${n}</div><h3>${esc(title)}</h3><p>${esc(body)}</p></div>`).join('')}
+    <section class="section">
+        <div class="section-inner">
+            ${sectionHead(t('landing.heroEyebrow'), t('landing.stepsTitle'), t('landing.stepsSub'))}
+            <div class="grid grid-3">
+                ${steps.map(([n, title, body]) => `<div class="card step-card"><div class="step-num">${n}</div><h3>${esc(title)}</h3><p>${esc(body)}</p></div>`).join('')}
+            </div>
+        </div>
     </section>
-    <section class="grid grid-3" style="margin-top:14px">
-        ${feats
-            .map(
-                ([iconName, title, body]) => `<div class="card feat-card"><div class="feat-icon">${icon(iconName, 30)}</div><h3>${esc(title)}</h3><p>${esc(body)}</p></div>`,
-            )
-            .join('')}
+    <section class="section">
+        <div class="section-inner">
+            ${sectionHead(t('landing.featuresEyebrow'), t('landing.featuresTitle'), t('landing.featuresSub'))}
+            <div class="grid grid-3">
+                ${feats.map(([iconName, title, body]) => `<div class="card feat-card">${tile(iconName)}<h3>${esc(title)}</h3><p>${esc(body)}</p></div>`).join('')}
+            </div>
+        </div>
     </section>
-    <section class="card vip-banner">
-        <h2 class="card-title">${esc(t('landing.vipTeaserT'))}</h2>
-        <p class="page-sub">${esc(t('landing.vipTeaserD'))}</p>
-        <a class="btn" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}</a>
+    <section class="section">
+        <div class="section-inner">
+            ${sectionHead(t('landing.tournEyebrow'), t('landing.tournTitle'), t('landing.tournSub'))}
+            <div class="grid grid-2">
+                <div class="card feat-card">
+                    ${tile('cup')}
+                    ${eyebrow(t('landing.tournCardEyebrow'))}
+                    <h3>${esc(t('landing.tournCardT'))}</h3>
+                    <p>${esc(t('landing.tournCardD'))}</p>
+                    <a class="link-arrow" href="${tourHref}">${esc(t('landing.tournCardCta'))}</a>
+                </div>
+                <div class="card feat-card">
+                    ${tile('ticket', true)}
+                    ${eyebrow(t('landing.commCardEyebrow'))}
+                    <h3>${esc(t('landing.commCardT'))}</h3>
+                    <p>${esc(t('landing.commCardD'))}</p>
+                    <a class="link-arrow" href="${esc(botInviteUrl(req))}" rel="noopener">${esc(t('landing.commCardCta'))}</a>
+                </div>
+            </div>
+        </div>
     </section>
-    <section class="cta-bottom">
-        <h2>${esc(t('landing.ctaBottomT'))}</h2>
-        <p>${esc(t('landing.ctaBottomD'))}</p>
-        <a class="btn btn-primary btn-lg" href="${ctaHref}">${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</a>
+    <section class="section">
+        <div class="section-inner">
+            <div class="cta-bottom">
+                ${eyebrow(t('landing.vipTeaserT'))}
+                <h2>${esc(t('landing.vipTeaserT'))}</h2>
+                <p>${esc(t('landing.vipTeaserD'))}</p>
+                <a class="btn btn-primary" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}</a>
+            </div>
+        </div>
+    </section>
+    <section class="section">
+        <div class="section-inner">
+            ${sectionHead(t('landing.faqEyebrow'), t('landing.faqTitle'))}
+            <div class="grid" style="gap:10px">
+                ${faq.map(([q, a]) => `<details class="card" style="padding:16px 18px"><summary style="cursor:pointer;font-weight:800">${esc(q)}</summary><p class="page-sub" style="margin:10px 0 0">${esc(a)}</p></details>`).join('')}
+            </div>
+        </div>
+    </section>
+    <section class="section">
+        <div class="section-inner">
+            <div class="cta-bottom">
+                <h2>${esc(t('landing.ctaBottomT'))}</h2>
+                <p>${esc(t('landing.ctaBottomD'))}</p>
+                <a class="btn btn-primary btn-lg" href="${ctaHref}">${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</a>
+            </div>
+        </div>
     </section>`;
-    res.send(layout(req, { title: t('meta.tagline'), content, user: req.user, isAdminUser: isAdmin(req.user) }));
+    res.send(layout(req, { title: t('meta.tagline'), content, user: req.user, isAdminUser: isAdmin(req.user), flush: true }));
 }
 
 function vipComparePage(req, res) {
@@ -1117,138 +1172,336 @@ async function roomsSave(req, res) {
 
 // ---------- tournament registration ----------
 
+// ---------- tournaments: shared helpers ----------
+const TOUR_STATUSES = ['upcoming', 'open', 'live', 'finished'];
+const tourL = (req, ar, en) => (req.locale === 'en' ? en : ar);
+function tourStatusBadge(status, req) {
+    const map = {
+        upcoming: [tourL(req, 'قادمة', 'Upcoming'), 'badge'],
+        open: [tourL(req, 'التسجيل مفتوح', 'Registration open'), 'badge badge-open'],
+        live: [tourL(req, 'جارية الآن', 'Live now'), 'badge badge-live'],
+        finished: [tourL(req, 'انتهت', 'Finished'), 'badge badge-free'],
+    };
+    const [label, cls] = map[status] || map.upcoming;
+    return `<span class="${cls}">${esc(label)}</span>`;
+}
+const tourImgKey = (gid, tid) => `guild:${gid}:tourbanner:${tid}`;
+async function loadTourBanner(client, gid, tid) {
+    try {
+        const raw = await client.db.get(tourImgKey(gid, tid), null);
+        const v = raw && typeof raw === 'object' && 'value' in raw ? raw.value : raw;
+        return typeof v === 'string' ? v : '';
+    } catch { return ''; }
+}
+async function saveTourBanner(client, gid, tid, dataUrl) {
+    const v = String(dataUrl || '');
+    if (!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(v) || v.length > 420000) return false;
+    try { await client.db.set(tourImgKey(gid, tid), v); return true; } catch { return false; }
+}
+const tourRegHref = (gid, x) => x.regUrl || (x.messageId && x.announceChannelId ? `https://discord.com/channels/${gid}/${x.announceChannelId}/${x.messageId}` : '');
+function tourDate(v, locale) {
+    if (!v) return '';
+    const d = new Date(`${v}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return String(v);
+    try { return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'ar-EG', { day: 'numeric', month: 'short', year: 'numeric' }).format(d); } catch { return String(v); }
+}
+const tourRange = (x, locale) => [tourDate(x.startAt, locale), tourDate(x.endAt, locale)].filter(Boolean).join(' — ');
+
+function tourCard(req, guild, x, base) {
+    const banner = x.bannerVer ? `<img class="tour-banner" src="/tournaments/banner/${esc(guild.id)}/${esc(x.id)}?v=${esc(x.bannerVer)}" alt="">` : `<div class="tour-banner tour-banner-empty">${icon('cup', 34)}</div>`;
+    const reg = tourRegHref(guild.id, x);
+    return `<article class="card tour-card">
+        ${banner}
+        <div class="tour-body">
+            <div class="tour-top">${tourStatusBadge(x.status, req)}${x.game ? `<span class="badge">${esc(x.game)}</span>` : ''}</div>
+            <h3 class="tour-title">${esc(x.title)}</h3>
+            ${x.description ? `<p class="tour-desc">${esc(String(x.description).slice(0, 150))}</p>` : ''}
+            <div class="tour-meta">
+                ${tourRange(x, req.locale) ? `<span>${icon('chart', 15)}${esc(tourRange(x, req.locale))}</span>` : ''}
+                ${x.prizePool ? `<span>${icon('cup', 15)}${esc(x.prizePool)}</span>` : ''}
+            </div>
+            <div class="tour-actions">
+                <a class="btn btn-sm btn-primary" href="${base}/${esc(guild.id)}/${esc(x.id)}">${esc(tourL(req, 'التفاصيل', 'Details'))}</a>
+                ${reg ? `<a class="btn btn-sm" href="${esc(reg)}" rel="noopener">${esc(tourL(req, 'سجّل الآن', 'Register'))}</a>` : ''}
+            </div>
+        </div>
+    </article>`;
+}
+
+// ---------- public site: all published tournaments ----------
+async function publicTournamentsPage(req, res) {
+    const client = req.app.locals.botClient;
+    const guilds = client?.guilds?.cache ? [...client.guilds.cache.values()] : [];
+    const items = [];
+    for (const g of guilds.slice(0, 25)) {
+        let list = [];
+        try { list = await loadTournaments(client, g.id); } catch { list = []; }
+        for (const x of list) if (x.published) items.push({ guild: g, x });
+    }
+    items.sort((p, q) => String(p.x.startAt || '9999').localeCompare(String(q.x.startAt || '9999')));
+    const cards = items.map(({ guild, x }) => tourCard(req, guild, x, '/tournaments')).join('');
+    const content = `<section class="hero"><div class="hero-inner">
+        ${eyebrow(tourL(req, 'بطولات RAZE', 'RAZE tournaments'))}
+        <h1 class="hero-title">${esc(tourL(req, 'بطولات ومجتمع', 'Tournaments & community'))}</h1>
+        <p class="hero-sub">${esc(tourL(req, 'تابع بطولات RAZE: المواعيد، المراحل، الجوائز، والتسجيل.', 'Follow RAZE tournaments: dates, stages, prizes and registration.'))}</p>
+    </div></section>
+    <section class="section" style="border-top:none;padding-top:34px"><div class="section-inner">
+        ${cards ? `<div class="grid grid-3">${cards}</div>` : `<div class="card"><p class="page-sub" style="margin:0">${esc(tourL(req, 'مفيش بطولات منشورة دلوقتي. تابعنا قريب.', 'No tournaments published right now. Check back soon.'))}</p></div>`}
+    </div></section>`;
+    res.send(layout(req, { title: tourL(req, 'البطولات', 'Tournaments'), content, user: req.user, isAdminUser: isAdmin(req.user), flush: true, active: 'tournaments' }));
+}
+
+async function publicTournamentDetail(req, res) {
+    const client = req.app.locals.botClient;
+    const guild = client?.guilds?.cache?.get(String(req.params.gid));
+    if (!guild) return res.status(404).send('Not found');
+    const list = await loadTournaments(client, guild.id);
+    const x = list.find((y) => y.id === req.params.tid);
+    if (!x || !x.published) return res.status(404).send('Not found');
+    const banner = x.bannerVer ? `<div class="tour-hero-img"><img src="/tournaments/banner/${esc(guild.id)}/${esc(x.id)}?v=${esc(x.bannerVer)}" alt=""></div>` : '';
+    const stages = (x.stages || []).map((st, i) => `<li class="stage-row">
+        <span class="stage-dot ${st.status === 'done' ? 'done' : st.status === 'live' ? 'live' : ''}"></span>
+        <div class="stage-main"><b>${esc(st.name || `${tourL(req, 'مرحلة', 'Stage')} ${i + 1}`)}</b><div class="muted-inline">${esc(tourDate(st.date, req.locale))}</div></div>
+        ${tourStatusBadge(st.status === 'done' ? 'finished' : st.status === 'live' ? 'live' : 'upcoming', req)}
+    </li>`).join('');
+    const prizes = String(x.prizeBreakdown || '').split('\n').map((l) => l.trim()).filter(Boolean);
+    const winners = (x.winners || []).filter((w) => w.name).map((w) => `<div class="winner-row"><span class="badge badge-vip">${esc(w.place || '-')}</span><b>${esc(w.name)}</b><span class="muted-inline">${esc(w.note || '')}</span></div>`).join('');
+    const reg = tourRegHref(guild.id, x);
+    const content = `<section class="hero"><div class="hero-inner">
+        ${eyebrow(x.game || tourL(req, 'بطولة', 'Tournament'))}
+        <h1 class="hero-title">${esc(x.title)}</h1>
+        <div class="tour-meta tour-meta-lg">
+            ${tourStatusBadge(x.status, req)}
+            ${tourRange(x, req.locale) ? `<span>${icon('chart', 15)}${esc(tourRange(x, req.locale))}</span>` : ''}
+            ${x.prizePool ? `<span>${icon('cup', 15)}${esc(x.prizePool)}</span>` : ''}
+        </div>
+        <div class="hero-actions" style="margin-top:22px">
+            ${reg ? `<a class="btn btn-primary btn-lg" href="${esc(reg)}" rel="noopener">${icon('bolt', 18)}<span>${esc(tourL(req, 'سجّل الآن', 'Register now'))}</span></a>` : ''}
+            <a class="btn btn-lg" href="/tournaments">${esc(tourL(req, 'كل البطولات', 'All tournaments'))}</a>
+        </div>
+    </div></section>
+    <section class="section" style="border-top:none;padding-top:0"><div class="section-inner">
+        ${banner}
+        <div class="grid grid-2" style="margin-top:24px">
+            <div class="card">
+                <h2 class="card-title">${esc(tourL(req, 'عن البطولة', 'About'))}</h2>
+                <p style="white-space:pre-wrap;margin:0">${esc(x.description || tourL(req, 'مفيش تفاصيل لسه.', 'No details yet.'))}</p>
+            </div>
+            <div class="card">
+                <h2 class="card-title">${esc(tourL(req, 'الجوائز', 'Prizes'))}</h2>
+                ${prizes.length ? `<ul class="plain-list">${prizes.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : `<p class="muted-inline" style="margin:0">${esc(tourL(req, 'هتتعلن قريب.', 'To be announced.'))}</p>`}
+                ${winners ? `<h3 class="card-title" style="margin-top:18px">${esc(tourL(req, 'الفايزين', 'Winners'))}</h3><div class="winner-list">${winners}</div>` : ''}
+            </div>
+        </div>
+        ${stages ? `<div class="card" style="margin-top:16px"><h2 class="card-title">${esc(tourL(req, 'المراحل', 'Stages'))}</h2><ul class="stage-list">${stages}</ul></div>` : ''}
+        ${x.rules ? `<div class="card" style="margin-top:16px"><h2 class="card-title">${esc(tourL(req, 'القوانين', 'Rules'))}</h2><p style="white-space:pre-wrap;margin:0">${esc(x.rules)}</p></div>` : ''}
+        <p class="muted-inline" style="margin-top:18px">${esc(guild.name)}</p>
+    </div></section>`;
+    res.send(layout(req, { title: x.title, content, user: req.user, isAdminUser: isAdmin(req.user), flush: true, active: 'tournaments' }));
+}
+
+async function tournamentBannerRoute(req, res) {
+    const client = req.app.locals.botClient;
+    const data = await loadTourBanner(client, String(req.params.gid), String(req.params.tid));
+    const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(data);
+    if (!m) return res.status(404).end();
+    res.set('Content-Type', `image/${m[1]}`);
+    res.set('Cache-Control', 'public, max-age=86400');
+    return res.send(Buffer.from(m[2], 'base64'));
+}
+
+// ---------- admin: tournaments hub ----------
 async function tournamentsPage(req, res) {
     const ctx = await loadGuildPage(req, res);
     if (!ctx) return;
     const { client, guild } = ctx;
-    const t = req.t;
     const list = await loadTournaments(client, guild.id);
-    const tpls = await loadSavedEmbeds(client, guild.id);
-    const sendColor = '#3b82f6';
-    const ed = {};
     const q = req.query || {};
-    const msg = q.ok === '1' ? notice(t('common.saved'), 'good') : q.ok === '0' ? notice(t('tour.failed'), 'warn') : '';
-    const cards = list.map((x) => `<div class="card">
-        <h2 class="card-title">${esc(x.title)} ${x.open ? badge(t('tour.open'), 'badge-vip') : badge(t('tour.closed'), 'badge-free')}</h2>
-        <p class="page-sub">${esc(t('tour.entries'))}: ${x.entries.length}${x.max ? ' / ' + x.max : ''}</p>
-        <div class="form-actions" style="display:flex;gap:8px;flex-wrap:wrap">
-            <form method="post" action="/dashboard/${guild.id}/tournaments/${esc(x.id)}/toggle"><button class="btn btn-sm" type="submit">${esc(x.open ? t('tour.close') : t('tour.reopen'))}</button></form>
-            <a class="btn btn-sm" href="/dashboard/${guild.id}/tournaments/${esc(x.id)}.csv">${esc(t('tour.csv'))}</a>
-            <form method="post" action="/dashboard/${guild.id}/tournaments/${esc(x.id)}/delete" onsubmit="return confirm('${esc(t('tour.confirmDelete'))}')"><button class="btn btn-sm" type="submit">${esc(t('tour.delete'))}</button></form>
-        </div>
-        ${x.entries.length ? `<div style="overflow-x:auto;margin-top:12px"><table class="tbl"><thead><tr><th>#</th><th>UID</th><th>${esc(t('tour.country'))}</th>${(x.extras || []).map((e) => `<th>${esc(e)}</th>`).join('')}<th>Discord</th><th>${esc(t('tour.shot'))}</th></tr></thead><tbody>${x.entries.map((e, i) => `<tr><td>${i + 1}</td><td dir="ltr">${esc(e.uid)}</td><td>${esc(countryLabel(e.country, req.locale))}</td>${(x.extras || []).map((_, k) => `<td>${esc(e.extras?.[k] || '')}</td>`).join('')}<td dir="ltr">${esc(e.tag)}</td><td>${e.image ? `<a href="${esc(e.image)}" target="_blank" rel="noopener">${esc(t('tour.view'))}</a>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    </div>`).join('');
-    const content = `
-        <h1 class="page-title">${esc(t('tour.title'))}</h1>
-        <p class="page-sub">${esc(t('tour.sub'))}</p>
-        ${msg}
-        <div class="card">
-            <h2 class="card-title">${esc(t('send.preview'))}</h2>
-            <div class="dc-embed" id="dcEmbed" style="border-inline-start:4px solid ${esc(sendColor)}">
-                <div class="dc-main">
-                    <div class="dc-title" id="pvTitle"></div>
-                    <div class="dc-desc" id="pvBody"></div>
-                </div>
-                <img class="dc-thumb" id="pvThumb" alt="" hidden>
-                <img class="dc-big" id="pvImage" alt="" hidden>
-                <div class="dc-foot"><img id="pvFootIcon" alt="" hidden><span id="pvFooter"></span></div>
+    const ok = q.ok;
+    const msg = ok === '1' ? notice(tourL(req, 'تم الحفظ.', 'Saved.'), 'good')
+        : ok === 'del' ? notice(tourL(req, 'اتمسحت.', 'Deleted.'), 'good')
+        : ok === 'dup' ? notice(tourL(req, 'اتعملت نسخة.', 'Duplicated.'), 'good')
+        : ok === '0' ? notice(tourL(req, 'حصلت مشكلة، جرّب تاني.', 'Something failed, try again.'), 'bad') : '';
+    const base = `/dashboard/${guild.id}/tournaments`;
+    const cards = list.map((x) => `<article class="card tour-card">
+        ${x.bannerVer ? `<img class="tour-banner" src="/tournaments/banner/${esc(guild.id)}/${esc(x.id)}?v=${esc(x.bannerVer)}" alt="">` : `<div class="tour-banner tour-banner-empty">${icon('cup', 32)}</div>`}
+        <div class="tour-body">
+            <div class="tour-top">${tourStatusBadge(x.status, req)}${x.published ? `<span class="badge badge-good">${esc(tourL(req, 'منشورة', 'Published'))}</span>` : `<span class="badge">${esc(tourL(req, 'مخفية', 'Hidden'))}</span>`}</div>
+            <h3 class="tour-title">${esc(x.title)}</h3>
+            <div class="tour-meta">
+                ${tourRange(x, req.locale) ? `<span>${icon('chart', 15)}${esc(tourRange(x, req.locale))}</span>` : ''}
+                <span>${icon('ticket', 15)}${esc(tourL(req, 'تسجيلات', 'Entries'))}: ${x.entries?.length || 0}${x.max ? ' / ' + x.max : ''}</span>
             </div>
+            <div class="tour-actions">
+                <a class="btn btn-sm btn-primary" href="${base}/${esc(x.id)}">${esc(tourL(req, 'تعديل', 'Edit'))}</a>
+                <a class="btn btn-sm" href="/tournaments/${esc(guild.id)}/${esc(x.id)}" target="_blank" rel="noopener">${esc(tourL(req, 'الصفحة', 'Page'))}</a>
+                <form method="post" action="${base}/${esc(x.id)}/publish"><button class="btn btn-sm" type="submit">${esc(x.published ? tourL(req, 'إخفاء', 'Unpublish') : tourL(req, 'نشر', 'Publish'))}</button></form>
+                <form method="post" action="${base}/${esc(x.id)}/toggle"><button class="btn btn-sm" type="submit">${esc(x.open ? tourL(req, 'اقفل التسجيل', 'Close registration') : tourL(req, 'افتح التسجيل', 'Open registration'))}</button></form>
+                <form method="post" action="${base}/${esc(x.id)}/duplicate"><button class="btn btn-sm btn-ghost" type="submit">${esc(tourL(req, 'نسخة', 'Duplicate'))}</button></form>
+                <a class="btn btn-sm btn-ghost" href="${base}/${esc(x.id)}.csv">CSV</a>
+                <form method="post" action="${base}/${esc(x.id)}/delete" onsubmit="return confirm('${esc(tourL(req, 'متأكد إنك عايز تحذف البطولة؟', 'Delete this tournament?'))}')"><button class="btn btn-sm btn-danger" type="submit">${esc(tourL(req, 'حذف', 'Delete'))}</button></form>
+            </div>
+            ${x.entries?.length ? `<details style="margin-top:10px"><summary class="muted-inline" style="cursor:pointer">${esc(tourL(req, 'التسجيلات', 'Registrations'))} (${x.entries.length})</summary><div class="table-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>#</th><th>UID</th><th>${esc(tourL(req, 'الدولة', 'Country'))}</th>${(x.extras || []).map((e) => `<th>${esc(e)}</th>`).join('')}<th>Discord</th><th>${esc(tourL(req, 'الصورة', 'Screenshot'))}</th></tr></thead><tbody>${x.entries.map((e, i) => `<tr><td>${i + 1}</td><td dir="ltr">${esc(e.uid)}</td><td>${esc(countryLabel(e.country, req.locale))}</td>${(x.extras || []).map((_, k) => `<td>${esc(e.extras?.[k] || '')}</td>`).join('')}<td dir="ltr">${esc(e.tag)}</td><td>${e.image ? `<a href="${esc(e.image)}" target="_blank" rel="noopener">${esc(tourL(req, 'عرض', 'View'))}</a>` : ''}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
         </div>
-        <div class="card"><h2 class="card-title">${esc(t('tour.create'))}</h2>
-        ${tpls.length ? `<div class="field"><span class="field-label">${esc(t('tour.loadTpl'))}</span><select class="input" id="tplPick"><option value="">-</option>${tpls.map((x) => `<option value="${esc(x.id)}">${esc(x.name || x.title)}</option>`).join('')}</select><script type="application/json" id="tplJson">${JSON.stringify(tpls).replace(/</g, '\\u003c')}</script></div>` : ''}
-        <form method="post" action="/dashboard/${guild.id}/tournaments" id="sendForm">
-            ${formField({ label: t('tour.ttitle'), input: textInput('embedTitle', '', 'maxlength="100" required') })}
-            ${formField({ label: t('tour.desc'), input: `<textarea class="input" name="embedBody" rows="5" maxlength="2000"></textarea>` })}
-            ${formField({ label: t('welcome.embedColor'), input: `<input class="input input-color" type="color" name="embedColor" value="#3b82f6">` })}
-                <div class="field"><span class="field-label">${esc(t('send.thumbFile'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
-                    <input type="file" data-pick="embedThumb" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
-                    <input type="hidden" name="embedThumb" id="sd_embedThumb" value="${esc(ed.thumb || '')}">
-                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedThumb" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
-                    <span class="muted-inline">${esc(t('send.thumbHint'))}</span>
-                </div>
-                <div class="field"><span class="field-label">${esc(t('send.imageFile'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
-                    <input type="file" data-pick="embedData" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
-                    <input type="hidden" name="embedData" id="sd_embedData" value="${esc(ed.image || '')}">
-                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedData" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
-                    <span class="muted-inline">${esc(t('send.imageHint'))}</span>
-                </div>
-                ${formField({ label: t('send.footerText'), input: textInput('embedFooter', guild.name || '', 'maxlength="200"') })}
-                <div class="field"><span class="field-label">${esc(t('send.footerIcon'))} <span class="muted-inline">${esc(t('common.optional'))}</span></span>
-                    <input type="file" data-pick="embedFooterIcon" accept="image/png,image/jpeg,image/webp,image/gif" class="input">
-                    <input type="hidden" name="embedFooterIcon" id="sd_embedFooterIcon" value="${esc(ed.footerIcon || '')}">
-                    <button type="button" class="btn btn-sm btn-ghost" data-clear="embedFooterIcon" hidden style="margin-top:8px">${esc(t('send.imageClear'))}</button>
-                    <span class="muted-inline">${esc(t('send.footerIconHint'))}</span>
-                </div>
-                ${formField({ label: t('tour.btnLabel'), input: textInput('btnLabel', '', 'maxlength="40"') })}
-            ${formField({ label: t('tour.announceCh'), input: channelSelect('announceChannelId', '', guild, t) })}
-            ${formField({ label: t('tour.entriesCh'), input: channelSelect('entriesChannelId', '', guild, t) })}
-            ${formField({ label: t('tour.max'), hint: t('tour.maxHint'), input: textInput('max', '0', 'inputmode="numeric"') })}
-            ${formField({ label: t('tour.extra1'), input: textInput('extra1', '', 'maxlength="45"') })}
-            ${formField({ label: t('tour.extra2'), input: textInput('extra2', '', 'maxlength="45"') })}
-            ${formField({ label: t('eb.name'), input: textInput('saveName', '', 'maxlength="60"') })}
-            <p class="page-sub">${esc(t('tour.privacy'))}</p>
-            <div class="form-actions"><button class="btn btn-primary" type="submit">${esc(t('tour.publish'))}</button> <button class="btn btn-ghost" type="submit" formaction="/dashboard/${guild.id}/tournaments/save-template" formnovalidate>${esc(t('tour.saveTpl'))}</button></div>
-        </form></div>
-        <style>
-        .dc-embed{background:#2b2d31;border-radius:8px;padding:12px 14px;max-width:520px;display:grid;grid-template-columns:1fr auto;gap:8px 12px;color:#dbdee1;font-size:14px}
-        .dc-main{min-width:0}.dc-title{font-weight:700;color:#fff;font-size:16px;margin-bottom:4px;white-space:pre-wrap;word-break:break-word}
-        .dc-desc{white-space:pre-wrap;word-break:break-word}
-        .dc-thumb{width:72px;height:72px;object-fit:cover;border-radius:6px;grid-column:2;grid-row:1}
-        .dc-big{grid-column:1/-1;width:100%;border-radius:6px;max-height:320px;object-fit:cover}
-        .dc-foot{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:12px;color:#b5bac1}
-        .dc-foot img{width:20px;height:20px;border-radius:50%;object-fit:cover}
-        </style>
-        ${cards}
-        <script>
-        (function(){var P=document.getElementById('tplPick');if(!P)return;var D=JSON.parse(document.getElementById('tplJson').textContent);var F=document.getElementById('sendForm');
-        P.addEventListener('change',function(){var m=D.filter(function(x){return x.id===P.value})[0];if(!m)return;
-        F.elements.embedTitle.value=m.title||'';F.elements.embedBody.value=m.body||'';F.elements.embedColor.value=m.color||'#3b82f6';F.elements.embedFooter.value=m.footer||'';
-        F.elements.embedThumb.value=m.thumb||'';F.elements.embedData.value=m.image||'';F.elements.embedFooterIcon.value=m.footerIcon||'';F.dispatchEvent(new Event('input',{bubbles:true}));});})();
-        (function(){var F=document.getElementById('sendForm');
-        var cfg={embedThumb:{max:256,type:'image/png',budget:90000,prev:'pvThumb'},embedData:{max:1600,type:'image/jpeg',budget:380000,prev:'pvImage'},embedFooterIcon:{max:128,type:'image/png',budget:40000,prev:'pvFootIcon'}};
-        function $(i){return document.getElementById(i)}
-        function render(){var ti=F.elements.embedTitle.value,bo=F.elements.embedBody.value,ft=F.elements.embedFooter.value;
-        $('pvTitle').textContent=ti;$('pvTitle').style.display=ti?'':'none';$('pvBody').textContent=bo;$('pvBody').style.display=bo?'':'none';
-        $('pvFooter').textContent=ft;$('dcEmbed').style.borderInlineStartColor=F.elements.embedColor.value;
-        $('pvFootIcon').hidden=!F.elements.embedFooterIcon.value;
-        Object.keys(cfg).forEach(function(k){var v=F.elements[k].value,e=$(cfg[k].prev);if(v){e.src=v;e.hidden=false;}else{e.hidden=true;}});
-        document.querySelectorAll('[data-clear]').forEach(function(c){c.hidden=!F.elements[c.dataset.clear].value;});}
-        F.addEventListener('change',function(e){if(e.target.name==='stickerIds'&&F.querySelectorAll('input[name=stickerIds]:checked').length>3){e.target.checked=false;}});
-        F.addEventListener('input',render);
-        document.querySelectorAll('[data-tpl]').forEach(function(b){b.addEventListener('click',function(){setTimeout(render,0)})});
-        document.querySelectorAll('[data-clear]').forEach(function(c){c.addEventListener('click',function(){var k=c.dataset.clear;F.elements[k].value='';F.querySelector('[data-pick='+k+']').value='';render();});});
-        document.querySelectorAll('[data-pick]').forEach(function(f){var k=f.dataset.pick,o=cfg[k];f.addEventListener('change',function(){var file=f.files[0];if(!file){F.elements[k].value='';render();return;}
-        var img=new Image(),u=URL.createObjectURL(file);img.onerror=function(){F.elements[k].value='';f.value='';render();alert('Unsupported image');};
-        img.onload=function(){var sc=Math.min(1,o.max/Math.max(img.width,img.height)),type=o.type,q=0.85,out='',n=0;
-        do{var w=Math.max(1,Math.round(img.width*sc)),h=Math.max(1,Math.round(img.height*sc));
-        var cv=document.createElement('canvas');cv.width=w;cv.height=h;var x=cv.getContext('2d');
-        if(type==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,w,h);}
-        x.drawImage(img,0,0,w,h);out=cv.toDataURL(type,q);n++;
-        if(out.length>o.budget){if(type==='image/png'){type='image/jpeg';}else if(q>0.55){q-=0.15;}else{sc*=0.8;q=0.8;}}}
-        while(out.length>o.budget&&n<14);
-        F.elements[k].value=out.length>o.budget?'':out;URL.revokeObjectURL(u);render();};img.src=u;});});
-        F.addEventListener('submit',function(e){var tot=0;Array.prototype.forEach.call(F.elements,function(el){if(el.name&&el.type!=='file'&&el.value)tot+=el.value.length;});
-        if(tot>800000){e.preventDefault();alert('حجم الصور كبير على السيرفر. شيل صورة أو اختار صورة أصغر.\\nThe images are too large. Remove one or pick smaller images.');}});
-        render();})();
-        </script>`;
-    res.send(layout(req, { title: t('tour.title'), content, active: 'tournaments', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
+    </article>`).join('');
+    const content = `
+        ${eyebrow(tourL(req, 'بطولات RAZE', 'RAZE tournaments'))}
+        <h1 class="page-title">${esc(tourL(req, 'البطولات', 'Tournaments'))}</h1>
+        <p class="page-sub">${esc(tourL(req, 'اعمل بطولة، اظبط مراحلها وجوائزها، وانشرها على صفحة البطولات. التسجيل في ديسكورد شغال زي الأول.', 'Create a tournament, set its stages and prizes, and publish it to the tournaments page. Discord registration keeps working as before.'))}</p>
+        ${msg}
+        <div class="form-actions" style="margin:6px 0 18px">
+            <a class="btn btn-primary" href="${base}/new">${icon('bolt', 18)}<span>${esc(tourL(req, 'بطولة جديدة', 'New tournament'))}</span></a>
+            <a class="btn" href="/tournaments" target="_blank" rel="noopener">${esc(tourL(req, 'صفحة البطولات', 'Public page'))}</a>
+        </div>
+        ${cards ? `<div class="grid grid-2">${cards}</div>` : `<div class="card"><p class="page-sub" style="margin:0">${esc(tourL(req, 'لسه مفيش بطولات. اضغط "بطولة جديدة".', 'No tournaments yet. Press "New tournament".'))}</p></div>`}`;
+    res.send(layout(req, { title: tourL(req, 'البطولات', 'Tournaments'), content, active: 'tournaments', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
 }
 
-async function tournamentSaveTemplate(req, res) {
+// ---------- admin: tournament editor ----------
+async function tournamentEditPage(req, res) {
     const ctx = await loadGuildPage(req, res);
     if (!ctx) return;
     const { client, guild } = ctx;
+    const list = await loadTournaments(client, guild.id);
+    const isNew = req.params.tid === 'new';
+    const x = isNew ? { id: '', title: '', game: '', status: 'upcoming', startAt: '', endAt: '', prizePool: '', description: '', rules: '', regUrl: '', stages: [], winners: [], prizeBreakdown: '', published: false, open: true, max: 0, extras: [] } : list.find((y) => y.id === req.params.tid);
+    if (!x) return res.redirect(`/dashboard/${guild.id}/tournaments?ok=0`);
     const base = `/dashboard/${guild.id}/tournaments`;
-    try {
-        const list = await loadSavedEmbeds(client, guild.id);
-        if (list.length >= 40) return res.redirect(`${base}?ok=0`);
-        list.unshift(embRecord(req.body || {}, `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`));
-        await client.db.set(EMB_KEY(guild.id), list);
-        res.redirect(`${base}?ok=1`);
-    } catch { res.redirect(`${base}?ok=0`); }
+    const statusOpts = TOUR_STATUSES.map((k) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${esc({ upcoming: tourL(req, 'قادمة', 'Upcoming'), open: tourL(req, 'التسجيل مفتوح', 'Registration open'), live: tourL(req, 'جارية الآن', 'Live now'), finished: tourL(req, 'انتهت', 'Finished') }[k])}</option>`).join('');
+    const stageRow = (st = {}) => `<div class="row-item stg">
+        <span class="badge stg-n"></span>
+        <input class="input" name="stageName" value="${esc(st.name || '')}" placeholder="${esc(tourL(req, 'اسم المرحلة', 'Stage name'))}" maxlength="60">
+        <input class="input" type="date" name="stageDate" value="${esc(st.date || '')}">
+        <select class="input" name="stageStatus">
+            <option value="upcoming" ${st.status === 'upcoming' || !st.status ? 'selected' : ''}>${esc(tourL(req, 'قادمة', 'Upcoming'))}</option>
+            <option value="live" ${st.status === 'live' ? 'selected' : ''}>${esc(tourL(req, 'جارية', 'Live'))}</option>
+            <option value="done" ${st.status === 'done' ? 'selected' : ''}>${esc(tourL(req, 'خلصت', 'Done'))}</option>
+        </select>
+        <button type="button" class="btn btn-sm btn-ghost" data-up title="↑">↑</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-down title="↓">↓</button>
+        <button type="button" class="btn btn-sm btn-danger" data-del title="✕">✕</button>
+    </div>`;
+    const winRow = (w = {}) => `<div class="row-item win">
+        <input class="input" name="winPlace" value="${esc(w.place || '')}" placeholder="${esc(tourL(req, 'المركز', 'Place'))}" maxlength="20">
+        <input class="input" name="winName" value="${esc(w.name || '')}" placeholder="${esc(tourL(req, 'اسم الفريق أو اللاعب', 'Team or player'))}" maxlength="60">
+        <input class="input" name="winNote" value="${esc(w.note || '')}" placeholder="${esc(tourL(req, 'ملاحظة', 'Note'))}" maxlength="80">
+        <button type="button" class="btn btn-sm btn-danger" data-del title="✕">✕</button>
+    </div>`;
+    const bannerUrl = x.bannerVer ? `/tournaments/banner/${guild.id}/${x.id}?v=${x.bannerVer}` : '';
+    const content = `
+        <a class="link-arrow" href="${base}" style="margin:0 0 14px">${esc(tourL(req, 'رجوع للبطولات', 'Back to tournaments'))}</a>
+        <h1 class="page-title">${esc(isNew ? tourL(req, 'بطولة جديدة', 'New tournament') : tourL(req, 'تعديل البطولة', 'Edit tournament'))}</h1>
+        <p class="page-sub">${esc(tourL(req, 'اللي تكتبه هنا هو اللي هيظهر على صفحة البطولة.', 'What you write here is what appears on the tournament page.'))}</p>
+        <form method="post" action="${base}/save" id="tourForm">
+            <input type="hidden" name="id" value="${esc(x.id)}">
+            <input type="hidden" name="banner" id="bnData" value="">
+            <div class="grid grid-2">
+                <div class="card">
+                    <h2 class="card-title">${esc(tourL(req, 'بيانات البطولة', 'Tournament details'))}</h2>
+                    ${formField({ label: tourL(req, 'اسم البطولة', 'Tournament name'), input: textInput('title', x.title || '', 'maxlength="100" required') })}
+                    ${formField({ label: tourL(req, 'اللعبة', 'Game'), input: textInput('game', x.game || '', 'maxlength="40" placeholder="PUBG MOBILE"') })}
+                    ${formField({ label: tourL(req, 'الحالة', 'Status'), input: `<select class="input" name="status">${statusOpts}</select>` })}
+                    ${formField({ label: tourL(req, 'تاريخ البداية', 'Start date'), input: `<input class="input" type="date" name="startAt" value="${esc(x.startAt || '')}">` })}
+                    ${formField({ label: tourL(req, 'تاريخ النهاية', 'End date'), input: `<input class="input" type="date" name="endAt" value="${esc(x.endAt || '')}">` })}
+                    ${formField({ label: tourL(req, 'مجموع الجوائز', 'Prize pool'), input: textInput('prizePool', x.prizePool || '', 'maxlength="80" placeholder="10,000 EGP"') })}
+                    ${formField({ label: tourL(req, 'لينك التسجيل (اختياري)', 'Registration link (optional)'), hint: tourL(req, 'لو سيبته فاضي، الزرار هيودّي على رسالة التسجيل في ديسكورد.', 'Leave empty and the button points to the Discord registration message.'), input: textInput('regUrl', x.regUrl || '', 'maxlength="300" placeholder="https://..."') })}
+                </div>
+                <div class="card">
+                    <h2 class="card-title">${esc(tourL(req, 'البانر', 'Banner'))}</h2>
+                    <img id="bnPrev" class="tour-banner" ${bannerUrl ? `src="${esc(bannerUrl)}"` : 'hidden'} alt="">
+                    <input type="file" accept="image/png,image/jpeg,image/webp" data-pick="banner" class="input">
+                    <button type="button" class="btn btn-sm btn-ghost" id="bnClear" ${bannerUrl ? '' : 'hidden'} style="margin-top:8px">${esc(tourL(req, 'شيل البانر', 'Remove banner'))}</button>
+                    <p class="field-hint">${esc(tourL(req, 'بيتصغّر ويتضغط تلقائيًا (أقصى عرض 1600px) عشان السيرفر.', 'Resized and compressed automatically (max width 1600px) for the server.'))}</p>
+                    <h2 class="card-title" style="margin-top:20px">${esc(tourL(req, 'الوصف', 'Description'))}</h2>
+                    <textarea class="input" name="description" rows="5" maxlength="2000">${esc(x.description || '')}</textarea>
+                    <h2 class="card-title" style="margin-top:20px">${esc(tourL(req, 'توزيع الجوائز', 'Prize breakdown'))}</h2>
+                    <textarea class="input" name="prizeBreakdown" rows="3" maxlength="1000" placeholder="${esc(tourL(req, 'كل جائزة في سطر', 'One prize per line'))}">${esc(x.prizeBreakdown || '')}</textarea>
+                </div>
+            </div>
+            <div class="card" style="margin-top:16px">
+                <h2 class="card-title">${esc(tourL(req, 'المراحل', 'Stages'))}</h2>
+                <div id="stageRows" class="stack">${(x.stages || []).map((st) => stageRow(st)).join('')}</div>
+                <template id="stgTpl">${stageRow()}</template>
+                <button type="button" class="btn btn-sm" id="addStage" style="margin-top:10px">+ ${esc(tourL(req, 'أضف مرحلة', 'Add stage'))}</button>
+            </div>
+            <div class="grid grid-2" style="margin-top:16px">
+                <div class="card">
+                    <h2 class="card-title">${esc(tourL(req, 'الفايزين', 'Winners'))}</h2>
+                    <div id="winRows" class="stack">${(x.winners || []).map((w) => winRow(w)).join('')}</div>
+                    <template id="winTpl">${winRow()}</template>
+                    <button type="button" class="btn btn-sm" id="addWin" style="margin-top:10px">+ ${esc(tourL(req, 'أضف فايز', 'Add winner'))}</button>
+                </div>
+                <div class="card">
+                    <h2 class="card-title">${esc(tourL(req, 'القوانين', 'Rules'))}</h2>
+                    <textarea class="input" name="rules" rows="6" maxlength="3000">${esc(x.rules || '')}</textarea>
+                </div>
+            </div>
+            <div class="card" style="margin-top:16px">
+                <h2 class="card-title">${esc(tourL(req, 'تسجيل ديسكورد', 'Discord registration'))}</h2>
+                <p class="field-hint" style="margin-top:0">${esc(tourL(req, 'لو اخترت قنوات، البوت ينشر رسالة فيها زرار التسجيل، وكل تسجيل يوصل لقناة الاستقبال.', 'Pick channels and the bot posts a message with a register button; every entry lands in the entries channel.'))}</p>
+                ${formField({ label: tourL(req, 'قناة الإعلان', 'Announcement channel'), input: channelSelect('announceChannelId', x.announceChannelId || '', guild, req.t) })}
+                ${formField({ label: tourL(req, 'قناة التسجيلات', 'Entries channel'), input: channelSelect('entriesChannelId', x.entriesChannelId || '', guild, req.t) })}
+                ${formField({ label: tourL(req, 'أقصى عدد', 'Max entries'), input: textInput('max', String(x.max || 0), 'inputmode="numeric"') })}
+                ${formField({ label: tourL(req, 'حقل إضافي 1', 'Extra field 1'), input: textInput('extra1', x.extras?.[0] || '', 'maxlength="45"') })}
+                ${formField({ label: tourL(req, 'حقل إضافي 2', 'Extra field 2'), input: textInput('extra2', x.extras?.[1] || '', 'maxlength="45"') })}
+                <label class="field" style="display:flex;align-items:center;gap:10px;min-height:44px">
+                    <input type="checkbox" name="open" ${x.open !== false ? 'checked' : ''} style="width:22px;height:22px">
+                    <span class="field-label" style="margin:0">${esc(tourL(req, 'التسجيل مفتوح', 'Registration open'))}</span>
+                </label>
+                <label class="field" style="display:flex;align-items:center;gap:10px;min-height:44px">
+                    <input type="checkbox" name="published" ${x.published ? 'checked' : ''} style="width:22px;height:22px">
+                    <span class="field-label" style="margin:0">${esc(tourL(req, 'منشورة على صفحة البطولات', 'Published on the tournaments page'))}</span>
+                </label>
+            </div>
+            <div class="form-actions" style="margin-top:18px">
+                <button class="btn btn-primary btn-lg" type="submit">${esc(tourL(req, 'حفظ', 'Save'))}</button>
+                <a class="btn btn-lg" href="${base}">${esc(tourL(req, 'إلغاء', 'Cancel'))}</a>
+            </div>
+        </form>
+        <script>
+        (function(){
+            var F=document.getElementById('tourForm');
+            var hidden=F.elements.banner, img=document.getElementById('bnPrev'), clr=document.getElementById('bnClear');
+            var pick=document.querySelector('[data-pick="banner"]');
+            function paint(){var v=hidden.value;if(v){img.src=v;img.hidden=false;clr.hidden=false;}else if(!img.getAttribute('data-keep')){img.hidden=true;clr.hidden=true;}}
+            if(img.src){img.setAttribute('data-keep','1');}
+            if(pick){pick.addEventListener('change',function(){var f=pick.files[0];if(!f)return;
+                var i=new Image(),u=URL.createObjectURL(f);
+                i.onerror=function(){alert('الصورة غير مدعومة / Unsupported image');};
+                i.onload=function(){var sc=Math.min(1,1600/Math.max(i.width,i.height)),q=0.82,out='',n=0;
+                    do{var w=Math.max(1,Math.round(i.width*sc)),h=Math.max(1,Math.round(i.height*sc));
+                        var cv=document.createElement('canvas');cv.width=w;cv.height=h;var c=cv.getContext('2d');
+                        c.fillStyle='#0b0d12';c.fillRect(0,0,w,h);c.drawImage(i,0,0,w,h);out=cv.toDataURL('image/jpeg',q);n++;
+                        if(out.length>300000){if(q>0.5){q-=0.12;}else{sc*=0.85;q=0.8;}}}
+                    while(out.length>300000&&n<12);
+                    hidden.value=out.length>300000?'':out;img.removeAttribute('data-keep');URL.revokeObjectURL(u);paint();};
+                i.src=u;});}
+            if(clr){clr.addEventListener('click',function(){hidden.value='';if(pick){pick.value='';}img.removeAttribute('data-keep');paint();});}
+            function wire(box,tplId,addId){
+                var box=document.getElementById(box),tpl=document.getElementById(tplId);
+                function renum(){Array.prototype.forEach.call(box.querySelectorAll('.stg'),function(r,i){var n=r.querySelector('.stg-n');if(n){n.textContent=i+1;}});}
+                box.addEventListener('click',function(e){
+                    var b=e.target.closest('button');if(!b)return;
+                    var row=b.closest('.row-item');if(!row)return;
+                    if(b.hasAttribute('data-del')){row.remove();renum();return;}
+                    if(b.hasAttribute('data-up')&&row.previousElementSibling){box.insertBefore(row,row.previousElementSibling);renum();return;}
+                    if(b.hasAttribute('data-down')&&row.nextElementSibling){box.insertBefore(row.nextElementSibling,row);renum();}
+                });
+                var add=document.getElementById(addId);
+                if(add){add.addEventListener('click',function(){box.appendChild(tpl.content.cloneNode(true));renum();});}
+                renum();
+            }
+            wire('stageRows','stgTpl','addStage');
+            wire('winRows','winTpl','addWin');
+            F.addEventListener('submit',function(e){var tot=0;Array.prototype.forEach.call(F.elements,function(el){if(el.name&&el.type!=='file'&&el.value)tot+=el.value.length;});
+                if(tot>900000){e.preventDefault();alert('حجم الصورة كبير على السيرفر. اختار صورة أصغر. / Image too large, pick a smaller one.');}});
+        })();
+        </script>`;
+    res.send(layout(req, { title: tourL(req, 'البطولات', 'Tournaments'), content, active: 'tournaments', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
 }
 
-async function tournamentCreate(req, res) {
+// ---------- admin: save / delete / duplicate / publish ----------
+async function tournamentSave(req, res) {
     const ctx = await loadGuildPage(req, res);
     if (!ctx) return;
     const { client, guild } = ctx;
@@ -1256,29 +1509,115 @@ async function tournamentCreate(req, res) {
     try {
         const b = req.body || {};
         const list = await loadTournaments(client, guild.id);
+        const id = String(b.id || '');
+        const i = list.findIndex((y) => y.id === id);
+        if (i < 0 && list.length >= 25) return res.redirect(`${base}?ok=0`);
+        const title = String(b.title || '').trim().slice(0, 100);
+        if (!title) return res.redirect(`${base}?ok=0`);
+        const tid = i >= 0 ? id : newId();
+        const arr = (name) => [].concat(b[name] || []).map((v) => String(v || '').trim());
+        const stageNames = arr('stageName'), stageDates = arr('stageDate'), stageStatus = arr('stageStatus');
+        const stages = stageNames.map((n, k) => ({ name: n.slice(0, 60), date: stageDates[k] || '', status: ['upcoming', 'live', 'done'].includes(stageStatus[k]) ? stageStatus[k] : 'upcoming' })).filter((st) => st.name || st.date).slice(0, 12);
+        const wPlace = arr('winPlace'), wName = arr('winName'), wNote = arr('winNote');
+        const winners = wName.map((n, k) => ({ place: (wPlace[k] || '').slice(0, 20), name: n.slice(0, 60), note: (wNote[k] || '').slice(0, 80) })).filter((w) => w.name).slice(0, 8);
         const ann = guild.channels?.cache?.get(String(b.announceChannelId || ''));
         const ent = guild.channels?.cache?.get(String(b.entriesChannelId || ''));
-        const title = String(b.embedTitle || b.title || '').trim().slice(0, 100);
-        if (!title || !ann || !ent || ![0, 5].includes(ann.type) || ![0, 5].includes(ent.type) || list.length >= 25) return res.redirect(`${base}?ok=0`);
-        const me = guild.members?.me;
-        for (const c of [ann, ent]) {
-            const p = me ? c.permissionsFor(me) : null;
-            if (p && !(p.has('ViewChannel') && p.has('SendMessages') && p.has('EmbedLinks'))) return res.redirect(`${base}?ok=0`);
+        const prev = i >= 0 ? list[i] : {};
+        const rec = {
+            ...prev,
+            id: tid,
+            title,
+            game: String(b.game || '').trim().slice(0, 40),
+            status: TOUR_STATUSES.includes(b.status) ? b.status : 'upcoming',
+            startAt: /^\d{4}-\d{2}-\d{2}$/.test(String(b.startAt || '')) ? String(b.startAt) : '',
+            endAt: /^\d{4}-\d{2}-\d{2}$/.test(String(b.endAt || '')) ? String(b.endAt) : '',
+            prizePool: String(b.prizePool || '').trim().slice(0, 80),
+            prizeBreakdown: String(b.prizeBreakdown || '').slice(0, 1000),
+            description: String(b.description || '').slice(0, 2000),
+            rules: String(b.rules || '').slice(0, 3000),
+            regUrl: /^https?:\/\//i.test(String(b.regUrl || '').trim()) ? String(b.regUrl).trim().slice(0, 300) : '',
+            stages,
+            winners,
+            open: b.open === 'on' || b.open === 'true',
+            published: b.published === 'on' || b.published === 'true',
+            announceChannelId: ann && [0, 5].includes(ann.type) ? ann.id : '',
+            entriesChannelId: ent && [0, 5].includes(ent.type) ? ent.id : '',
+            max: Math.max(0, Math.min(100000, parseInt(b.max, 10) || 0)),
+            extras: [b.extra1, b.extra2].map((v) => String(v || '').trim().slice(0, 45)).filter(Boolean),
+            entries: prev.entries || [],
+            createdAt: prev.createdAt || Date.now(),
+            updatedAt: Date.now(),
+        };
+        if (b.banner) {
+            if (await saveTourBanner(client, guild.id, tid, b.banner)) rec.bannerVer = Date.now();
         }
-        const max = Math.max(0, Math.min(100000, parseInt(b.max, 10) || 0));
-        const extras = [b.extra1, b.extra2].map((x) => String(x || '').trim().slice(0, 45)).filter(Boolean);
-        const er = embRecord(b, 'x');
-        const tour = { id: newId(), title, description: String(b.embedBody || b.description || '').slice(0, 2000), color: er.color, footer: er.footer, thumb: er.thumb, image: er.image, footerIcon: er.footerIcon, btnLabel: String(b.btnLabel || '').trim().slice(0, 40), entriesChannelId: ent.id, announceChannelId: ann.id, max, extras, open: true, createdAt: Date.now(), entries: [] };
-        const look = await getGuildLook(client, guild.id);
-        const msg = await ann.send(announcement(tour, look.lang));
-        tour.messageId = msg.id;
-        list.push(tour);
+        if (i >= 0) list[i] = rec; else list.push(rec);
+        // publish the Discord announcement once, when channels are set and there is no message yet
+        if (!rec.messageId && rec.announceChannelId && rec.entriesChannelId) {
+            try {
+                const ch = guild.channels.cache.get(rec.announceChannelId);
+                if (ch?.isTextBased()) {
+                    const look = await getGuildLook(client, guild.id);
+                    const msg = await ch.send(announcement(rec, look.lang));
+                    rec.messageId = msg.id;
+                }
+            } catch { /* keep the record even if the post fails */ }
+        }
         await saveTournaments(client, guild.id, list);
-        res.redirect(`${base}?ok=1`);
+        res.redirect(`${base}/${tid}?ok=1`);
     } catch (e) {
-        req.app.locals.logger?.warn?.('tournament create failed', { error: e?.message });
+        req.app.locals.logger?.warn?.('tournament save failed', { error: e?.message });
         res.redirect(`${base}?ok=0`);
     }
+}
+
+async function tournamentDelete(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `/dashboard/${guild.id}/tournaments`;
+    const list = await loadTournaments(client, guild.id);
+    const i = list.findIndex((y) => y.id === req.params.tid);
+    if (i < 0) return res.redirect(`${base}?ok=0`);
+    try {
+        const x = list[i];
+        if (x.messageId && x.announceChannelId) {
+            const ch = guild.channels.cache.get(x.announceChannelId);
+            const m = await ch?.messages?.fetch(x.messageId).catch(() => null);
+            await m?.delete().catch(() => {});
+        }
+    } catch { /* ignore */ }
+    try { await client.db.set(tourImgKey(guild.id, list[i].id), null); } catch { /* ignore */ }
+    list.splice(i, 1);
+    await saveTournaments(client, guild.id, list);
+    res.redirect(`${base}?ok=del`);
+}
+
+async function tournamentDuplicate(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `/dashboard/${guild.id}/tournaments`;
+    const list = await loadTournaments(client, guild.id);
+    const x = list.find((y) => y.id === req.params.tid);
+    if (!x || list.length >= 25) return res.redirect(`${base}?ok=0`);
+    const copy = { ...x, id: newId(), title: `${x.title} (copy)`.slice(0, 100), published: false, messageId: null, entries: [], createdAt: Date.now(), updatedAt: Date.now() };
+    list.push(copy);
+    await saveTournaments(client, guild.id, list);
+    res.redirect(`${base}?ok=dup`);
+}
+
+async function tournamentPublish(req, res) {
+    const ctx = await loadGuildPage(req, res);
+    if (!ctx) return;
+    const { client, guild } = ctx;
+    const base = `/dashboard/${guild.id}/tournaments`;
+    const list = await loadTournaments(client, guild.id);
+    const i = list.findIndex((y) => y.id === req.params.tid);
+    if (i < 0) return res.redirect(`${base}?ok=0`);
+    list[i].published = !list[i].published;
+    await saveTournaments(client, guild.id, list);
+    res.redirect(`${base}?ok=1`);
 }
 
 async function tournamentAction(req, res) {
@@ -2100,9 +2439,17 @@ export function registerRoutes(app) {
     app.post('/dashboard/:guildId/send', requireAuth, express.urlencoded({ extended: false, limit: '12mb' }), sendPost);
     app.get('/dashboard/:guildId/rooms', requireAuth, roomsPage);
     app.post('/dashboard/:guildId/rooms', requireAuth, express.urlencoded({ extended: false }), roomsSave);
+    app.get('/tournaments', publicTournamentsPage);
+    app.get('/tournaments/banner/:gid/:tid', tournamentBannerRoute);
+    app.get('/tournaments/:gid/:tid', publicTournamentDetail);
+
     app.get('/dashboard/:guildId/tournaments', requireAuth, tournamentsPage);
-    app.post('/dashboard/:guildId/tournaments/save-template', requireAuth, express.urlencoded({ extended: false, limit: '12mb' }), tournamentSaveTemplate);
-    app.post('/dashboard/:guildId/tournaments', requireAuth, express.urlencoded({ extended: false, limit: '12mb' }), tournamentCreate);
+    app.get('/dashboard/:guildId/tournaments/new', requireAuth, tournamentEditPage);
+    app.get('/dashboard/:guildId/tournaments/:tid', requireAuth, tournamentEditPage);
+    app.post('/dashboard/:guildId/tournaments/save', requireAuth, express.urlencoded({ extended: false, limit: '12mb' }), tournamentSave);
+    app.post('/dashboard/:guildId/tournaments/:tid/delete', requireAuth, express.urlencoded({ extended: false }), tournamentDelete);
+    app.post('/dashboard/:guildId/tournaments/:tid/duplicate', requireAuth, express.urlencoded({ extended: false }), tournamentDuplicate);
+    app.post('/dashboard/:guildId/tournaments/:tid/publish', requireAuth, express.urlencoded({ extended: false }), tournamentPublish);
     app.get('/dashboard/:guildId/tournaments/:tid.csv', requireAuth, tournamentCsv);
     app.post('/dashboard/:guildId/tournaments/:tid/:action', requireAuth, tournamentAction);
     app.get('/dashboard/:guildId/customize', requireAuth, customizePage);

@@ -57,7 +57,7 @@ function langUrl(req, target) {
 
 const ASSET_V = Date.now().toString(36);
 
-export function layout(req, { title, content, active = '', guild = null, user = null, isAdminUser = false }) {
+export function layout(req, { title, content, active = '', guild = null, user = null, isAdminUser = false, flush = false }) {
     const t = req.t;
     const locale = req.locale;
     const dir = req.dir;
@@ -111,13 +111,21 @@ export function layout(req, { title, content, active = '', guild = null, user = 
         : '';
 
     const brandLogo = `<img class="brand-mark" src="/static/logo-avatar.webp" alt="raze">`;
+    const pillItems = guild
+        ? [['overview', '', t('nav.overview')], ['tournaments', '/tournaments', t('nav.tournaments')], ['commands', '/commands', t('nav.commands')], ['settings', '/settings', t('nav.settings')]]
+        : user
+          ? [['servers', '/dashboard', t('nav.servers')], ['vip', '/vip-compare', t('nav.vip')]]
+          : [['home', '/', t('nav.home')], ['vip', '/vip-compare', t('nav.vip')]];
+    const pillsHtml = `<nav class="nav-pills" aria-label="${esc(t('nav.menu'))}">${pillItems
+        .map(([key, path, label]) => `<a class="nav-pill ${active === key ? 'active' : ''}" href="${guild ? `/dashboard/${gid}${path}` : path}">${esc(label)}</a>`)
+        .join('')}</nav>`;
 
     return `<!doctype html>
 <html lang="${locale}" dir="${dir}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1220">
+<meta name="theme-color" content="#07080b">
 <title>${esc(title)} — ${esc(t('meta.tagline'))}</title>
 <link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -132,8 +140,9 @@ export function layout(req, { title, content, active = '', guild = null, user = 
     ${menuBtn}
     <a class="brand" href="${brandHref}">
         ${brandLogo}
-        <span class="brand-name">${esc(t('meta.siteName'))}</span>
+        <span class="brand-text"><span class="brand-name">${esc(t('meta.siteName'))}</span><span class="brand-bar"></span></span>
     </a>
+    ${pillsHtml}
     <div class="topbar-actions">
         <a class="btn btn-lang" href="${esc(langUrl(req, other))}" hreflang="${other}">${esc(t('lang.switch'))}</a>
         ${adminLink}
@@ -141,10 +150,38 @@ export function layout(req, { title, content, active = '', guild = null, user = 
     </div>
 </header>
 ${tabsHtml}
-<main class="page">
+<main class="${flush ? 'page page-flush' : 'page'}">
 ${content}
 </main>
-<footer class="footer">${esc(t('landing.footerNote'))}</footer>
+<footer class="footer">
+<div class="footer-inner">
+    <div class="footer-grid">
+        <div>
+            <div class="footer-brand"><img src="/static/logo-avatar.webp" alt="">${esc(t('meta.siteName'))}</div>
+            <p class="footer-note">${esc(t('landing.footerNote'))}</p>
+        </div>
+        <div class="footer-col">
+            <h4>${esc(t('footer.explore'))}</h4>
+            <ul>
+                <li><a href="/">${esc(t('nav.home'))}</a></li>
+                <li><a href="/dashboard">${esc(t('nav.servers'))}</a></li>
+                <li><a href="/vip-compare">${esc(t('nav.vip'))}</a></li>
+            </ul>
+        </div>
+        <div class="footer-col">
+            <h4>${esc(t('footer.support'))}</h4>
+            <ul>
+                <li><a href="/dashboard">${esc(t('footer.dashboard'))}</a></li>
+                <li><a href="/vip-compare">${esc(t('footer.help'))}</a></li>
+            </ul>
+        </div>
+    </div>
+    <div class="footer-bottom">
+        <span>© ${new Date().getFullYear()} ${esc(t('meta.siteName'))} — ${esc(t('footer.rights'))}</span>
+        <a class="btn btn-lang" href="${esc(langUrl(req, other))}" hreflang="${other}">${esc(t('lang.switch'))}</a>
+    </div>
+</div>
+</footer>
 </body>
 </html>`;
 }
@@ -243,4 +280,17 @@ export function roleSelect(name, value, guild, t, { multiple = false, bots = fal
     html += list.map((r) => `<option value="${esc(r.id)}" data-color="${r.color ? esc(r.hexColor) : ''}" ${sel.has(r.id) ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
     for (const v of sel) if (!known.has(v)) html += `<option value="${esc(v)}" selected>${esc(v)}</option>`;
     return html + '</select>';
+}
+
+// ---- landing / section helpers (editorial layout) ----
+export function eyebrow(text) {
+    return `<span class="eyebrow">${esc(text)}</span>`;
+}
+
+export function sectionHead(eyebrowText, title, sub = '') {
+    return `<div class="section-head">${eyebrowText ? eyebrow(eyebrowText) : ''}<h2 class="sec-title">${esc(title)}</h2>${sub ? `<p class="sec-sub">${esc(sub)}</p>` : ''}</div>`;
+}
+
+export function tile(iconName, muted = false) {
+    return `<div class="tile ${muted ? 'tile-muted' : ''}">${icon(iconName, 26)}</div>`;
 }
