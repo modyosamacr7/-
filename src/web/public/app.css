@@ -605,3 +605,31 @@ body.no-scroll { overflow: hidden; }
 .badge-live { color: #fca5a5; background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.42); }
 
 [hidden] { display: none !important; }
+
+
+/* ---------- dashboard shell: page header, quick tiles, mobile pills ---------- */
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 2px 0 18px; }
+.page-head-main { flex: 1 1 240px; min-width: 0; }
+.page-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.dash-hero { background: radial-gradient(520px 220px at 12% 0, rgba(56, 189, 248, 0.18), transparent 72%), var(--card); }
+.tile-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+@media (min-width: 760px) { .tile-grid { grid-template-columns: repeat(3, 1fr); } }
+.tile-link {
+    display: flex; align-items: center; gap: 12px; padding: 14px 16px;
+    border-radius: 16px; border: 1px solid var(--border); background: var(--card);
+    color: var(--text); text-decoration: none; font-weight: 700; font-size: 15px;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.tile-link:hover { border-color: rgba(56, 189, 248, 0.35); transform: translateY(-1px); }
+.tile-link .tile { margin: 0; flex: 0 0 auto; }
+.stat { display: flex; flex-direction: column; gap: 2px; }
+.stat .tile { margin-bottom: 8px; }
+@media (max-width: 979px) {
+    .topbar { flex-wrap: wrap; }
+    .nav-pills {
+        display: flex; order: 5; flex: 1 0 100%; justify-content: flex-start;
+        overflow-x: auto; gap: 6px; padding: 2px 0 0; scrollbar-width: none;
+    }
+    .nav-pills::-webkit-scrollbar { display: none; }
+    .nav-pill { white-space: nowrap; }
+}
