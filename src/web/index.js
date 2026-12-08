@@ -18,7 +18,29 @@ export function mountDashboard(app, client, { notFound = true } = {}) {
     app.use(i18nMiddleware);
     app.use(attachSession);
 
-    app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '5m', etag: true }));
+    // Static assets carry a content-hash query (?v=...), so a versioned URL is
+    // immutable while an unversioned one always revalidates.
+    app.use(
+        '/static',
+        express.static(path.join(__dirname, 'public'), {
+            etag: true,
+            lastModified: true,
+            setHeaders(res, _filePath, _stat) {
+                const versioned = Boolean(res.req && res.req.query && res.req.query.v);
+                res.setHeader('Cache-Control', versioned ? 'public, max-age=31536000, immutable' : 'no-cache');
+            },
+        }),
+    );
+
+    // Pages themselves must never be served from a phone's cache: a stale HTML
+    // document would keep pointing at the previous CSS and look like an old site.
+    app.use((req, res, next) => {
+        if (!req.path.startsWith('/static/')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+        }
+        next();
+    });
 
     registerAuthRoutes(app, client);
     registerRoutes(app);

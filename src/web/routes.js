@@ -19,7 +19,7 @@ import { registerCommands as registerSlashCommands } from '../handlers/loaders/c
 import { COMMANDS_AR } from '../config/commands/commandLocalizations.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
-import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon, eyebrow, sectionHead, tile } from './render.js';
+import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon, eyebrow, sectionHead, tile, pageHead, ASSET_V, assetUrl } from './render.js';
 
 // Permissions the bot's commands actually use (grounded in src/commands):
 // ManageGuild, ManageChannels, ManageRoles, Kick/Ban/ModerateMembers,
@@ -281,30 +281,42 @@ async function overviewPage(req, res) {
     const vip = await getVipStatus(client, guild.id);
     const online = typeof client.isReady === 'function' ? client.isReady() : true;
     const ping = client.ws?.ping ?? '—';
-    const stats = `
-    <div class="grid grid-stats">
-        ${statCard(t('overview.botStatus'), online ? t('overview.online') : '—', dbStatus.isDegraded ? t('overview.degraded') : '')}
-        ${statCard(t('overview.memberCount'), guild.memberCount ?? '—')}
-        ${statCard(t('common.ping'), ping === '—' ? '—' : `${Math.round(ping)} ${t('common.ms')}`)}
-        ${statCard(t('common.uptime'), formatUptime(process.uptime()))}
-    </div>`;
     const vipRow = vip.active
         ? badge(t('vip.active'), 'badge-vip')
-        : `<a href="/dashboard/${guild.id}/vip">${badge(t('vip.inactive'), 'badge-free')}</a>`;
+        : `<a class="btn btn-primary btn-sm" href="/dashboard/${guild.id}/vip">${esc(t('nav.vip'))}</a>`;
+    const stats = `
+    <div class="grid grid-stats">
+        ${statCard(t('overview.botStatus'), online ? t('overview.online') : '—', dbStatus.isDegraded ? t('overview.degraded') : '', 'bolt')}
+        ${statCard(t('overview.memberCount'), guild.memberCount ?? '—', '', 'shield')}
+        ${statCard(t('common.ping'), ping === '—' ? '—' : `${Math.round(ping)} ${t('common.ms')}`, '', 'chart')}
+        ${statCard(t('common.uptime'), formatUptime(process.uptime()), '', 'tool')}
+    </div>`;
+    const quick = [
+        ['/settings', t('nav.settings'), 'gear'],
+        ['/logs', t('nav.logs'), 'chart'],
+        ['/tournaments', t('nav.tournaments'), 'cup'],
+        ['/commands', t('nav.commands'), 'tool'],
+        ['/welcome', t('nav.welcome'), 'gift'],
+        ['/tickets', t('nav.tickets'), 'ticket'],
+    ]
+        .map(([path, label, ic]) => `<a class="tile-link" href="/dashboard/${guild.id}${path}">${tile(ic)}<span>${esc(label)}</span></a>`)
+        .join('');
     const content = `
-        <div class="guild-row">
-            ${guildIcon(guild, 56)}
-            <div class="row-grow">
-                <div class="row-title">${esc(guild.name)}</div>
-                <div class="row-sub">${esc(t('overview.guildId'))}: ${esc(guild.id)}</div>
+        ${pageHead({ eyebrowText: guild.name, title: t('overview.title'), sub: `${t('overview.guildId')}: ${guild.id}`, actions: vipRow })}
+        <div class="card dash-hero">
+            <div class="guild-row" style="border:0;background:none;padding:0">
+                ${guildIcon(guild, 64)}
+                <div class="row-grow">
+                    <div class="row-title">${esc(guild.name)}</div>
+                    <div class="row-sub">${esc(guild.memberCount ?? '—')} ${esc(t('overview.memberCount'))} · ${esc(t('overview.dbMode'))}: ${esc(dbStatus.connectionType || '—')}${dbStatus.isDegraded ? ` — ${esc(t('overview.degraded'))}` : ''}</div>
+                </div>
             </div>
-            ${vipRow}
         </div>
+        <div style="height:14px"></div>
         ${stats}
-        <div class="card" style="margin-top:14px">
-            <h2 class="card-title">${esc(t('overview.dbMode'))}</h2>
-            <p class="page-sub" style="margin:0">${esc(dbStatus.connectionType || '—')}${dbStatus.isDegraded ? ` — ${esc(t('overview.degraded'))}` : ''}</p>
-        </div>`;
+        <div style="height:18px"></div>
+        <h2 class="card-title" style="margin-bottom:10px">${esc(t('overview.quickLinks'))}</h2>
+        <div class="tile-grid">${quick}</div>`;
     res.send(layout(req, { title: t('overview.title'), content, active: 'overview', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
 }
 
@@ -1713,7 +1725,7 @@ async function welcomePage(req, res) {
                  data-today="${esc(t('welcome.previewToday'))}"></div>
         </div>
         </div>
-        <script src="/static/welcome.js?v=${Date.now().toString(36)}"></script>`;
+        <script src="${assetUrl('welcome.js')}"></script>`;
     res.send(layout(req, { title: t('welcome.title'), content, active: 'welcome', guild, user: req.user, isAdminUser: isAdmin(req.user) }));
 }
 

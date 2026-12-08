@@ -1,5 +1,8 @@
 // render.js — HTML layout helpers for the dashboard (no template engine).
 
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+
 export function esc(value) {
     return String(value ?? '')
         .replace(/&/g, '&amp;')
@@ -55,7 +58,23 @@ function langUrl(req, target) {
     return url.pathname + url.search;
 }
 
-const ASSET_V = Date.now().toString(36);
+// Cache-busting: a short hash of the static files themselves. Every deploy that
+// changes app.css or a page script changes the URL, so phones pick it up at once.
+function computeAssetVersion() {
+    const parts = [];
+    for (const f of ['app.css', 'tabs.js', 'picker.js', 'welcome.js']) {
+        try {
+            const buf = fs.readFileSync(new URL(`./public/${f}`, import.meta.url));
+            parts.push(`${f}:${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 8)}`);
+        } catch {
+            /* file missing: ignore */
+        }
+    }
+    return crypto.createHash('sha1').update(parts.join('|')).digest('hex').slice(0, 10);
+}
+
+export const ASSET_V = computeAssetVersion();
+export const assetUrl = (p) => `/static/${p}?v=${ASSET_V}`;
 
 export function layout(req, { title, content, active = '', guild = null, user = null, isAdminUser = false, flush = false }) {
     const t = req.t;
@@ -110,7 +129,7 @@ export function layout(req, { title, content, active = '', guild = null, user = 
         ? `<a class="tab topbar-admin ${active === 'admin' ? 'tab-active' : ''}" href="/admin">${esc(t('nav.admin'))}</a>`
         : '';
 
-    const brandLogo = `<img class="brand-mark" src="/static/logo-avatar.webp" alt="raze">`;
+    const brandLogo = `<img class="brand-mark" src="${assetUrl('logo-avatar.webp')}" alt="raze">`;
     const pillItems = guild
         ? [['overview', '', t('nav.overview')], ['tournaments', '/tournaments', t('nav.tournaments')], ['commands', '/commands', t('nav.commands')], ['settings', '/settings', t('nav.settings')]]
         : user
@@ -127,13 +146,13 @@ export function layout(req, { title, content, active = '', guild = null, user = 
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
 <title>${esc(title)} — ${esc(t('meta.tagline'))}</title>
-<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="icon" type="image/png" href="${assetUrl('favicon.png')}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/app.css?v=${ASSET_V}">
-<script src="/static/tabs.js?v=${ASSET_V}" defer></script>
-<script src="/static/picker.js?v=${ASSET_V}" defer></script>
+<link rel="stylesheet" href="${assetUrl('app.css')}">
+<script src="${assetUrl('tabs.js')}" defer></script>
+<script src="${assetUrl('picker.js')}" defer></script>
 </head>
 <body>
 <header class="topbar">
@@ -157,7 +176,7 @@ ${content}
 <div class="footer-inner">
     <div class="footer-grid">
         <div>
-            <div class="footer-brand"><img src="/static/logo-avatar.webp" alt="">${esc(t('meta.siteName'))}</div>
+            <div class="footer-brand"><img src="${assetUrl('logo-avatar.webp')}" alt="">${esc(t('meta.siteName'))}</div>
             <p class="footer-note">${esc(t('landing.footerNote'))}</p>
         </div>
         <div class="footer-col">
@@ -186,8 +205,9 @@ ${content}
 </html>`;
 }
 
-export function statCard(label, value, hint = '') {
+export function statCard(label, value, hint = '', iconName = '') {
     return `<div class="card stat">
+        ${iconName ? tile(iconName) : ''}
         <div class="stat-value">${esc(value)}</div>
         <div class="stat-label">${esc(label)}</div>
         ${hint ? `<div class="stat-hint">${esc(hint)}</div>` : ''}
@@ -283,6 +303,13 @@ export function roleSelect(name, value, guild, t, { multiple = false, bots = fal
 }
 
 // ---- landing / section helpers (editorial layout) ----
+export function pageHead({ eyebrowText = '', title, sub = '', actions = '' }) {
+    return `<div class="page-head">
+        <div class="page-head-main">${eyebrowText ? eyebrow(eyebrowText) : ''}<h1 class="page-title">${esc(title)}</h1>${sub ? `<p class="page-sub">${esc(sub)}</p>` : ''}</div>
+        ${actions ? `<div class="page-head-actions">${actions}</div>` : ''}
+    </div>`;
+}
+
 export function eyebrow(text) {
     return `<span class="eyebrow">${esc(text)}</span>`;
 }
