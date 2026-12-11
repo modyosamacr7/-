@@ -633,3 +633,11 @@ body.no-scroll { overflow: hidden; }
     .nav-pills::-webkit-scrollbar { display: none; }
     .nav-pill { white-space: nowrap; }
 }
+
+/* ---------- tournament entry detail ---------- */
+.entry-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.entry-row:last-child { border-bottom: 0; }
+.entry-k { color: var(--muted); font-size: 14px; }
+.entry-v { font-weight: 700; text-align: end; word-break: break-word; }
+.entry-shot-img { display: block; width: 100%; max-width: 100%; border-radius: 14px; border: 1px solid var(--border); background: #0b0d12; }
+.tbl tbody tr:hover { background: rgba(56, 189, 248, 0.06); }
