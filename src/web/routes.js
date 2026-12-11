@@ -8,7 +8,7 @@ import { getModerationCases } from '../utils/moderation.js';
 import { Routes } from 'discord.js';
 import { getJoinToCreateConfig, saveJoinToCreateConfig } from '../utils/database.js';
 import { getGuildLook, setGuildLook } from '../utils/guildLook.js';
-import { loadTournaments, saveTournaments, newId, announcement, toCsv, countryLabel } from '../services/tournament.js';
+import { loadTournaments, saveTournaments, newId, announcement, toCsv, countryLabel, COUNTRIES } from '../services/tournament.js';
 import { registerAdmin } from './admin.js';
 import { MESSAGE_TEMPLATES, SERVER_TEMPLATES, getServerTemplate, countTemplate, applyServerTemplate } from '../services/templates.js';
 import { loadPanel, savePanel, publishPanel, MAX_TYPES, validEmoji } from '../services/ticketPanel.js';
@@ -1210,7 +1210,11 @@ async function saveTourBanner(client, gid, tid, dataUrl) {
     if (!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(v) || v.length > 420000) return false;
     try { await client.db.set(tourImgKey(gid, tid), v); return true; } catch { return false; }
 }
-const tourRegHref = (gid, x) => x.regUrl || (x.messageId && x.announceChannelId ? `https://discord.com/channels/${gid}/${x.announceChannelId}/${x.messageId}` : '');
+const webRegPath = (gid, tid) => `/tournaments/${gid}/${tid}/register`;
+const tourRegHref = (gid, x) =>
+    x.webReg
+        ? webRegPath(gid, x.id)
+        : x.regUrl || (x.messageId && x.announceChannelId ? `https://discord.com/channels/${gid}/${x.announceChannelId}/${x.messageId}` : '');
 function tourDate(v, locale) {
     if (!v) return '';
     const d = new Date(`${v}T00:00:00Z`);
@@ -1312,6 +1316,31 @@ async function publicTournamentDetail(req, res) {
     res.send(layout(req, { title: x.title, content, user: req.user, isAdminUser: isAdmin(req.user), flush: true, active: 'tournaments' }));
 }
 
+// ---------- web registration: entry screenshots ----------
+const tourEntryKey = (gid, tid, idx) => `guild:${gid}:entryshot:${tid}:${idx}`;
+async function saveEntryShot(client, gid, tid, idx, dataUrl) {
+    const v = String(dataUrl || '');
+    if (!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(v) || v.length > 320000) return false;
+    try { await client.db.set(tourEntryKey(gid, tid, idx), v); return true; } catch { return false; }
+}
+async function loadEntryShot(client, gid, tid, idx) {
+    try {
+        const raw = await client.db.get(tourEntryKey(gid, tid, idx), null);
+        const v = raw && typeof raw === 'object' && 'value' in raw ? raw.value : raw;
+        return typeof v === 'string' ? v : '';
+    } catch { return ''; }
+}
+
+async function entryShotRoute(req, res) {
+    const client = req.app.locals.botClient;
+    const data = await loadEntryShot(client, String(req.params.gid), String(req.params.tid), String(req.params.idx));
+    const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(data);
+    if (!m) return res.status(404).end();
+    res.set('Content-Type', `image/${m[1]}`);
+    res.set('Cache-Control', 'public, max-age=86400');
+    return res.send(Buffer.from(m[2], 'base64'));
+}
+
 async function tournamentBannerRoute(req, res) {
     const client = req.app.locals.botClient;
     const data = await loadTourBanner(client, String(req.params.gid), String(req.params.tid));
@@ -1353,7 +1382,7 @@ async function tournamentsPage(req, res) {
                 <a class="btn btn-sm btn-ghost" href="${base}/${esc(x.id)}.csv">CSV</a>
                 <form method="post" action="${base}/${esc(x.id)}/delete" onsubmit="return confirm('${esc(tourL(req, 'متأكد إنك عايز تحذف البطولة؟', 'Delete this tournament?'))}')"><button class="btn btn-sm btn-danger" type="submit">${esc(tourL(req, 'حذف', 'Delete'))}</button></form>
             </div>
-            ${x.entries?.length ? `<details style="margin-top:10px"><summary class="muted-inline" style="cursor:pointer">${esc(tourL(req, 'التسجيلات', 'Registrations'))} (${x.entries.length})</summary><div class="table-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>#</th><th>UID</th><th>${esc(tourL(req, 'الدولة', 'Country'))}</th>${(x.extras || []).map((e) => `<th>${esc(e)}</th>`).join('')}<th>Discord</th><th>${esc(tourL(req, 'الصورة', 'Screenshot'))}</th></tr></thead><tbody>${x.entries.map((e, i) => `<tr><td>${i + 1}</td><td dir="ltr">${esc(e.uid)}</td><td>${esc(countryLabel(e.country, req.locale))}</td>${(x.extras || []).map((_, k) => `<td>${esc(e.extras?.[k] || '')}</td>`).join('')}<td dir="ltr">${esc(e.tag)}</td><td>${e.image ? `<a href="${esc(e.image)}" target="_blank" rel="noopener">${esc(tourL(req, 'عرض', 'View'))}</a>` : ''}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+            ${x.entries?.length ? `<details style="margin-top:10px"><summary class="muted-inline" style="cursor:pointer">${esc(tourL(req, 'التسجيلات', 'Registrations'))} (${x.entries.length})</summary><div class="table-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>#</th><th>${esc(tourL(req, 'الفريق', 'Team'))}</th><th>${esc(tourL(req, 'الكابتن', 'Captain'))}</th><th>UID</th><th>${esc(tourL(req, 'الدولة', 'Country'))}</th>${(x.extras || []).map((e) => `<th>${esc(e)}</th>`).join('')}<th>Discord</th><th>${esc(tourL(req, 'المصدر', 'Source'))}</th><th>${esc(tourL(req, 'الصورة', 'Screenshot'))}</th></tr></thead><tbody>${x.entries.map((e, i) => `<tr><td>${i + 1}</td><td>${esc(e.team || '')}</td><td>${esc(e.captain || '')}</td><td dir="ltr">${esc(e.uid)}</td><td>${esc(countryLabel(e.country, req.locale))}</td>${(x.extras || []).map((_, k) => `<td>${esc(e.extras?.[k] || '')}</td>`).join('')}<td dir="ltr">${esc(e.tag)}</td><td>${e.source === 'web' ? badge(tourL(req, 'الموقع', 'web'), 'badge-vip') : esc(tourL(req, 'ديسكورد', 'discord'))}</td><td>${e.image ? `<a href="${esc(e.image)}" target="_blank" rel="noopener">${esc(tourL(req, 'عرض', 'View'))}</a>` : ''}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
         </div>
     </article>`).join('');
     const content = `
@@ -1376,7 +1405,7 @@ async function tournamentEditPage(req, res) {
     const { client, guild } = ctx;
     const list = await loadTournaments(client, guild.id);
     const isNew = req.params.tid === 'new';
-    const x = isNew ? { id: '', title: '', game: '', status: 'upcoming', startAt: '', endAt: '', prizePool: '', description: '', rules: '', regUrl: '', stages: [], winners: [], prizeBreakdown: '', published: false, open: true, max: 0, extras: [] } : list.find((y) => y.id === req.params.tid);
+    const x = isNew ? { id: '', title: '', game: '', status: 'upcoming', startAt: '', endAt: '', prizePool: '', description: '', rules: '', regUrl: '', webReg: false, stages: [], winners: [], prizeBreakdown: '', published: false, open: true, max: 0, extras: [] } : list.find((y) => y.id === req.params.tid);
     if (!x) return res.redirect(`/dashboard/${guild.id}/tournaments?ok=0`);
     const base = `/dashboard/${guild.id}/tournaments`;
     const statusOpts = TOUR_STATUSES.map((k) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${esc({ upcoming: tourL(req, 'قادمة', 'Upcoming'), open: tourL(req, 'التسجيل مفتوح', 'Registration open'), live: tourL(req, 'جارية الآن', 'Live now'), finished: tourL(req, 'انتهت', 'Finished') }[k])}</option>`).join('');
@@ -1416,7 +1445,7 @@ async function tournamentEditPage(req, res) {
                     ${formField({ label: tourL(req, 'تاريخ البداية', 'Start date'), input: `<input class="input" type="date" name="startAt" value="${esc(x.startAt || '')}">` })}
                     ${formField({ label: tourL(req, 'تاريخ النهاية', 'End date'), input: `<input class="input" type="date" name="endAt" value="${esc(x.endAt || '')}">` })}
                     ${formField({ label: tourL(req, 'مجموع الجوائز', 'Prize pool'), input: textInput('prizePool', x.prizePool || '', 'maxlength="80" placeholder="10,000 EGP"') })}
-                    ${formField({ label: tourL(req, 'لينك التسجيل (اختياري)', 'Registration link (optional)'), hint: tourL(req, 'لو سيبته فاضي، الزرار هيودّي على رسالة التسجيل في ديسكورد.', 'Leave empty and the button points to the Discord registration message.'), input: textInput('regUrl', x.regUrl || '', 'maxlength="300" placeholder="https://..."') })}
+                    ${formField({ label: tourL(req, 'لينك تسجيل خارجي (اختياري)', 'External registration link (optional)'), hint: tourL(req, 'لو فعّلت التسجيل من الموقع تحت، الرابط ده بيتجاهل.', 'If web registration below is on, this link is ignored.'), input: textInput('regUrl', x.regUrl || '', 'maxlength="300" placeholder="https://..."') })}
                 </div>
                 <div class="card">
                     <h2 class="card-title">${esc(tourL(req, 'البانر', 'Banner'))}</h2>
@@ -1464,6 +1493,15 @@ async function tournamentEditPage(req, res) {
                     <input type="checkbox" name="published" ${x.published ? 'checked' : ''} style="width:22px;height:22px">
                     <span class="field-label" style="margin:0">${esc(tourL(req, 'منشورة على صفحة البطولات', 'Published on the tournaments page'))}</span>
                 </label>
+            </div>
+            <div class="card" style="margin-top:16px">
+                <h2 class="card-title">${esc(tourL(req, 'تسجيل من الموقع', 'Web registration'))}</h2>
+                <p class="field-hint" style="margin-top:0">${esc(tourL(req, 'شغّل الخيار ده وابقى ادي اللاعبين الرابط: يفتحوا صفحة تسجيل من غير ديسكورد، والفريق يظهر في التسجيلات هنا.', 'Turn this on and share the link: players register from a page with no Discord login, and the team shows up in the entries here.'))}</p>
+                <label class="field" style="display:flex;align-items:center;gap:10px;min-height:44px">
+                    <input type="checkbox" name="webReg" ${x.webReg ? 'checked' : ''} style="width:22px;height:22px">
+                    <span class="field-label" style="margin:0">${esc(tourL(req, 'فعّل التسجيل من الموقع', 'Enable web registration'))}</span>
+                </label>
+                <p class="field-hint" style="margin:0">${esc(tourL(req, 'رابط التسجيل', 'Registration link'))}: <span dir="ltr" style="word-break:break-all">${x.id ? esc(webRegPath(guild.id, x.id)) : esc(tourL(req, 'احفظ البطولة الأول', 'Save the tournament first'))}</span></p>
             </div>
             <div class="form-actions" style="margin-top:18px">
                 <button class="btn btn-primary btn-lg" type="submit">${esc(tourL(req, 'حفظ', 'Save'))}</button>
@@ -1552,6 +1590,7 @@ async function tournamentSave(req, res) {
             winners,
             open: b.open === 'on' || b.open === 'true',
             published: b.published === 'on' || b.published === 'true',
+            webReg: b.webReg === 'on' || b.webReg === 'true',
             announceChannelId: ann && [0, 5].includes(ann.type) ? ann.id : '',
             entriesChannelId: ent && [0, 5].includes(ent.type) ? ent.id : '',
             max: Math.max(0, Math.min(100000, parseInt(b.max, 10) || 0)),
@@ -2407,6 +2446,240 @@ async function adminPage(req, res) {
 
 // ---------- registration ----------
 
+// ---------- public web registration ----------
+const REG_MSG = {
+    closed: ['التسجيل مقفول للبطولة دي.', 'Registration is closed for this tournament.'],
+    full: ['العدد اكتمل، مفيش مكان تاني.', 'Registration is full.'],
+    dup: ['في فريق مسجل بنفس الاسم أو نفس تاج الكابتن.', 'A team with this name or captain tag is already registered.'],
+    fields: ['راجع البيانات: اسم الفريق، اسم الكابتن، تاج ديسكورد، الدولة، ومعرف لاعب واحد على الأقل.', 'Check the fields: team name, captain, Discord tag, country and at least one player ID are required.'],
+    rate: ['محاولات كتير في وقت قصير. استنى شوية وجرب تاني.', 'Too many attempts in a short time. Wait a bit and try again.'],
+    upload: ['الصورة كبيرة أو مش صورة. جرّب صورة أصغر (JPG أو PNG).', 'That image is too large or not an image. Try a smaller JPG or PNG.'],
+    gone: ['البطولة دي مش متاحة للتسجيل من الموقع.', 'This tournament is not open for web registration.'],
+};
+const regMsg = (req, key) => (req.locale === 'en' ? REG_MSG[key][1] : REG_MSG[key][0]);
+const regL = (req, ar, en) => (req.locale === 'en' ? en : ar);
+
+const REG_HITS = new Map();
+function regThrottled(ip) {
+    const now = Date.now();
+    const arr = (REG_HITS.get(ip) || []).filter((t) => now - t < 15 * 60 * 1000);
+    if (arr.length >= 6) { REG_HITS.set(ip, arr); return true; }
+    arr.push(now);
+    REG_HITS.set(ip, arr);
+    if (REG_HITS.size > 5000) REG_HITS.clear();
+    return false;
+}
+
+const regClean = (v, max) => String(v ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
+const regNorm = (v) => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+function registerShell(req, title, body) {
+    return layout(req, { title, content: body, user: req.user, isAdminUser: isAdmin(req.user), flush: true, active: 'tournaments' });
+}
+
+function registerForm(req, gid, x, values = {}, error = '') {
+    const t = (ar, en) => (req.locale === 'en' ? en : ar);
+    const v = values || {};
+    const countryOpts = COUNTRIES.map(([code, ar, en]) => `<option value="${esc(code)}"${v.country === code ? ' selected' : ''}>${esc(t(ar, en))}</option>`).join('');
+    const uidList = Array.isArray(v.uids) && v.uids.length ? v.uids : [''];
+    const uidRows = uidList.map((u, i) => `<input class="input uid-input" name="uid" value="${esc(u || '')}" maxlength="40" placeholder="${esc(t('معرف اللاعب / UID', 'Player ID / UID'))} ${i + 1}" ${i === 0 ? 'required' : ''}>`).join('');
+    const extras = (x.extras || []).slice(0, 2);
+    const extraFields = extras.map((label, i) => formField({ label: String(label), input: textInput(`extra${i + 1}`, v[`extra${i + 1}`] || '', 'maxlength="45"') })).join('');
+    const errBox = error ? `<div class="card" style="border-color:rgba(248,113,113,.45);margin-bottom:14px"><p style="margin:0;color:#fca5a5;font-weight:700">${esc(error)}</p></div>` : '';
+    const closed = !x.open || (x.max && (x.entries?.length || 0) >= x.max);
+    const body = `
+    <section class="hero"><div class="hero-inner">
+        ${eyebrow(x.game || t('بطولة', 'Tournament'))}
+        <h1 class="hero-title">${esc(t('سجّل فريقك', 'Register your team'))}</h1>
+        <p class="hero-sub">${esc(x.title)}${x.startAt ? ` — ${esc(tourRange(x, req.locale))}` : ''}</p>
+    </div></section>
+    <section class="section" style="border-top:none;padding-top:26px"><div class="section-inner" style="max-width:720px">
+        ${errBox}
+        ${closed ? `<div class="card"><p class="page-sub" style="margin:0">${esc(x.open ? regMsg(req, 'full') : regMsg(req, 'closed'))}</p><p style="margin:14px 0 0"><a class="btn" href="/tournaments/${esc(gid)}/${esc(x.id)}">${esc(t('كل تفاصيل البطولة', 'Tournament details'))}</a></p></div>` : `
+        <form method="post" action="${webRegPath(gid, x.id)}" class="card">
+            <input type="hidden" name="shot" id="shotData" value="${esc(v.shot || '')}">
+            <div style="position:absolute;left:-9999px" aria-hidden="true"><label>website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+            ${formField({ label: t('اسم الفريق', 'Team name'), input: textInput('team', v.team || '', 'required maxlength="40" autocomplete="off"') })}
+            ${formField({ label: t('اسم الكابتن', 'Captain name'), input: textInput('captain', v.captain || '', 'required maxlength="40" autocomplete="off"') })}
+            ${formField({ label: t('تاج ديسكورد للكابتن', 'Captain Discord tag'), hint: t('مثال: name#1234 أو @name', 'For example: name#1234 or @name'), input: textInput('tag', v.tag || '', 'required maxlength="40" dir="ltr" autocomplete="off"') })}
+            ${formField({ label: t('الدولة', 'Country'), input: `<select class="input" name="country" required><option value="">${esc(t('اختار الدولة', 'Pick a country'))}</option>${countryOpts}</select>` })}
+            <div class="field">
+                <span class="field-label">${esc(t('معرفات اللاعبين', 'Player IDs'))}</span>
+                <div id="uidRows">${uidRows}</div>
+                <div style="display:flex;gap:8px;margin-top:6px">
+                    <button type="button" class="btn btn-sm" id="addUid">+ ${esc(t('أضف لاعب', 'Add player'))}</button>
+                    <button type="button" class="btn btn-sm" id="delUid">− ${esc(t('شيل آخر لاعب', 'Remove last'))}</button>
+                </div>
+                <span class="field-hint">${esc(t('اكتب معرف اللعبة لكل لاعب في الفريق.', 'One game ID per player.'))}</span>
+            </div>
+            <div class="field">
+                <span class="field-label">${esc(t('صورة حساب اللعبة (اختياري)', 'Game account screenshot (optional)'))}</span>
+                <input class="input" type="file" id="shotFile" accept="image/*">
+                <span class="field-hint" id="shotErr">${esc(t('JPG أو PNG. الصورة بتتصغّر تلقائياً قبل الإرسال.', 'JPG or PNG. The image is compressed before sending.'))}</span>
+                <img id="shotPrev" alt="" hidden style="max-width:220px;border-radius:12px;margin-top:10px">
+            </div>
+            ${extraFields}
+            <button class="btn btn-primary btn-lg" type="submit" style="width:100%;margin-top:6px">${esc(t('أرسل التسجيل', 'Submit registration'))}</button>
+        </form>`}
+        <p style="margin:16px 0 0"><a class="btn" href="/tournaments/${esc(gid)}/${esc(x.id)}">← ${esc(t('رجوع للبطولة', 'Back to tournament'))}</a></p>
+    </div></section>
+    <script>
+    (function () {
+        var rows = document.getElementById('uidRows');
+        var add = document.getElementById('addUid');
+        var del = document.getElementById('delUid');
+        if (add) add.addEventListener('click', function () {
+            if (rows.querySelectorAll('input').length >= 10) return;
+            var i = rows.querySelectorAll('input').length + 1;
+            var el = document.createElement('input');
+            el.className = 'input uid-input';
+            el.name = 'uid';
+            el.maxLength = 40;
+            el.placeholder = 'PLAYER_ID ' + i;
+            rows.appendChild(el);
+            el.focus();
+        });
+        if (del) del.addEventListener('click', function () {
+            var all = rows.querySelectorAll('input');
+            if (all.length > 1) all[all.length - 1].remove();
+        });
+        var f = document.getElementById('shotFile');
+        var hidden = document.getElementById('shotData');
+        var prev = document.getElementById('shotPrev');
+        var msg = document.getElementById('shotErr');
+        if (!f) return;
+        f.addEventListener('change', function () {
+            var file = f.files && f.files[0];
+            if (!file) { hidden.value = ''; return; }
+            if (!/^image\//.test(file.type)) { f.value = ''; return; }
+            var fr = new FileReader();
+            fr.onload = function () {
+                var im = new Image();
+                im.onload = function () {
+                    var max = 1200, sc = Math.min(1, max / Math.max(im.width, im.height));
+                    var cv = document.createElement('canvas');
+                    cv.width = Math.round(im.width * sc);
+                    cv.height = Math.round(im.height * sc);
+                    cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+                    var q = 0.82, out = cv.toDataURL('image/jpeg', q);
+                    while (out.length > 300000 && q > 0.4) { q -= 0.15; out = cv.toDataURL('image/jpeg', q); }
+                    if (out.length > 320000) { hidden.value = ''; return; }
+                    hidden.value = out;
+                    if (prev) { prev.src = out; prev.hidden = false; }
+                };
+                im.src = fr.result;
+            };
+            fr.readAsDataURL(file);
+        });
+    })();
+    </script>`;
+    return registerShell(req, regL(req, 'تسجيل في البطولة', 'Tournament registration'), body);
+}
+
+function registerDone(req, gid, x, entry) {
+    const t = (ar, en) => (req.locale === 'en' ? en : ar);
+    const body = `
+    <section class="hero"><div class="hero-inner">
+        ${eyebrow(t('تم التسجيل', 'Registered'))}
+        <h1 class="hero-title">${esc(t('فريقك اتسجل', 'Your team is in'))}</h1>
+        <p class="hero-sub">${esc(x.title)}</p>
+    </div></section>
+    <section class="section" style="border-top:none;padding-top:26px"><div class="section-inner" style="max-width:720px">
+        <div class="card">
+            <h2 class="card-title">${esc(t('تفاصيل التسجيل', 'Registration details'))}</h2>
+            <p class="page-sub">${esc(t('الفريق', 'Team'))}: <strong>${esc(entry.team)}</strong></p>
+            <p class="page-sub">${esc(t('الكابتن', 'Captain'))}: <strong>${esc(entry.captain)}</strong> (${esc(entry.tag)})</p>
+            <p class="page-sub">${esc(t('الدولة', 'Country'))}: <strong>${esc(countryLabel(entry.country, req.locale))}</strong></p>
+            <p class="page-sub">${esc(t('عدد اللاعبين', 'Players'))}: <strong>${entry.players.length}</strong></p>
+            <p class="page-sub">${esc(t('رقم التسجيل', 'Entry number'))}: <strong>#${x.entries.length}</strong></p>
+            <p style="margin:16px 0 0"><a class="btn btn-primary" href="/tournaments/${esc(gid)}/${esc(x.id)}">${esc(t('صفحة البطولة', 'Tournament page'))}</a></p>
+        </div>
+    </div></section>`;
+    return registerShell(req, t('تم التسجيل', 'Registered'), body);
+}
+
+async function publicRegisterPage(req, res) {
+    const client = req.app.locals.botClient;
+    const gid = String(req.params.gid || '');
+    const tid = String(req.params.tid || '');
+    let list = [];
+    try { list = await loadTournaments(client, gid); } catch { list = []; }
+    const x = list.find((y) => y.id === tid);
+    if (!x || !x.published || !x.webReg) return res.status(404).type('html').send(registerShell(req, regL(req, 'غير متاح', 'Not available'), `<section class="section"><div class="section-inner"><div class="card"><p class="page-sub" style="margin:0">${esc(regMsg(req, 'gone'))}</p><p style="margin:14px 0 0"><a class="btn" href="/tournaments">${esc(regL(req, 'كل البطولات', 'All tournaments'))}</a></p></div></div></section>`));
+    return res.type('html').send(registerForm(req, gid, x, {}, ''));
+}
+
+async function publicRegisterSubmit(req, res) {
+    const client = req.app.locals.botClient;
+    const gid = String(req.params.gid || '');
+    const tid = String(req.params.tid || '');
+    const b = req.body || {};
+    let list = [];
+    try { list = await loadTournaments(client, gid); } catch { list = []; }
+    const i = list.findIndex((y) => y.id === tid);
+    const x = i >= 0 ? list[i] : null;
+    if (!x || !x.published || !x.webReg) return res.status(404).type('html').send(registerShell(req, regL(req, 'غير متاح', 'Not available'), `<section class="section"><div class="section-inner"><div class="card"><p class="page-sub" style="margin:0">${esc(regMsg(req, 'gone'))}</p></div></div></section>`));
+    if (String(b.website || '').trim()) return res.status(400).end();
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+    const values = {
+        team: regClean(b.team, 40),
+        captain: regClean(b.captain, 40),
+        tag: regClean(b.tag, 40),
+        country: regClean(b.country, 4),
+        uids: [].concat(b.uid || []).map((u) => regClean(u, 40)).filter(Boolean).slice(0, 10),
+        extra1: regClean(b.extra1, 45),
+        extra2: regClean(b.extra2, 45),
+        shot: String(b.shot || ''),
+    };
+    if (regThrottled(ip)) return res.status(429).type('html').send(registerForm(req, gid, x, values, regMsg(req, 'rate')));
+    if (!x.open) return res.status(400).type('html').send(registerForm(req, gid, x, values, regMsg(req, 'closed')));
+    if (x.max && (x.entries?.length || 0) >= x.max) return res.status(400).type('html').send(registerForm(req, gid, x, values, regMsg(req, 'full')));
+    const okTag = /^[@#a-z0-9._ -]{2,40}$/i.test(values.tag);
+    if (values.team.length < 2 || values.captain.length < 2 || !okTag || !values.uids.length || !COUNTRIES.some((c) => c[0] === values.country)) {
+        return res.status(400).type('html').send(registerForm(req, gid, x, values, regMsg(req, 'fields')));
+    }
+    const entries = Array.isArray(x.entries) ? x.entries : [];
+    const dup = entries.some((e) => regNorm(e.team) === regNorm(values.team) || regNorm(e.tag) === regNorm(values.tag));
+    if (dup) return res.status(400).type('html').send(registerForm(req, gid, x, values, regMsg(req, 'dup')));
+    const idx = entries.length + 1;
+    const entry = {
+        userId: '',
+        tag: values.tag,
+        uid: values.uids.join(' / '),
+        country: values.country,
+        image: null,
+        extras: [values.extra1, values.extra2],
+        at: Date.now(),
+        team: values.team,
+        captain: values.captain,
+        players: values.uids,
+        source: 'web',
+    };
+    if (values.shot) {
+        if (!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(values.shot) || values.shot.length > 320000) {
+            return res.status(400).type('html').send(registerForm(req, gid, x, values, regMsg(req, 'upload')));
+        }
+        if (await saveEntryShot(client, gid, tid, idx, values.shot)) entry.image = `/tournaments/${gid}/${tid}/entry/${idx}/shot`;
+    }
+    x.entries = [...entries, entry];
+    list[i] = x;
+    await saveTournaments(client, gid, list);
+    return res.type('html').send(registerDone(req, gid, x, entry));
+}
+
+async function publicRegisterShort(req, res) {
+    const client = req.app.locals.botClient;
+    const tid = String(req.params.tid || '');
+    const guilds = client?.guilds?.cache ? [...client.guilds.cache.values()] : [];
+    for (const g of guilds.slice(0, 25)) {
+        let list = [];
+        try { list = await loadTournaments(client, g.id); } catch { list = []; }
+        const x = list.find((y) => y.id === tid);
+        if (x && x.published && x.webReg) return res.redirect(webRegPath(g.id, tid));
+    }
+    return res.status(404).type('html').send(registerShell(req, regL(req, 'غير متاح', 'Not available'), `<section class="section"><div class="section-inner"><div class="card"><p class="page-sub" style="margin:0">${esc(regMsg(req, 'gone'))}</p></div></div></section>`));
+}
+
 export function registerRoutes(app) {
     app.get('/', landingPage);
     app.get('/vip-compare', vipComparePage);
@@ -2454,6 +2727,10 @@ export function registerRoutes(app) {
     app.get('/tournaments', publicTournamentsPage);
     app.get('/tournaments/banner/:gid/:tid', tournamentBannerRoute);
     app.get('/tournaments/:gid/:tid', publicTournamentDetail);
+    app.get('/tournaments/:gid/:tid/register', publicRegisterPage);
+    app.post('/tournaments/:gid/:tid/register', express.urlencoded({ extended: false, limit: '2mb' }), publicRegisterSubmit);
+    app.get('/tournaments/:gid/:tid/entry/:idx/shot', entryShotRoute);
+    app.get('/r/:tid', publicRegisterShort);
 
     app.get('/dashboard/:guildId/tournaments', requireAuth, tournamentsPage);
     app.get('/dashboard/:guildId/tournaments/new', requireAuth, tournamentEditPage);
