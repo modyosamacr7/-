@@ -9,7 +9,7 @@ import { getGuildLook } from '../utils/guildLook.js';
 const key = (guildId) => `guild:${guildId}:tournaments`;
 const MAX_TOURNAMENTS = 25;
 
-const COUNTRIES = [
+export const COUNTRIES = [
     ['eg', 'مصر', 'Egypt'], ['sa', 'السعودية', 'Saudi Arabia'], ['ae', 'الإمارات', 'UAE'], ['kw', 'الكويت', 'Kuwait'],
     ['qa', 'قطر', 'Qatar'], ['bh', 'البحرين', 'Bahrain'], ['om', 'عمان', 'Oman'], ['ye', 'اليمن', 'Yemen'],
     ['iq', 'العراق', 'Iraq'], ['sy', 'سوريا', 'Syria'], ['lb', 'لبنان', 'Lebanon'], ['jo', 'الأردن', 'Jordan'],
@@ -150,7 +150,19 @@ export function toCsv(t) {
         return `"${s.replace(/"/g, '""')}"`;
     };
     const ex = (t.extras || []).slice(0, 2);
-    const head = ['#', 'Player ID / UID', 'Country', ...ex, 'Discord ID', 'Discord tag', 'Screenshot URL', 'Registered at'];
-    const rows = t.entries.map((e, i) => [i + 1, e.uid, countryName(e.country, 'en'), ...ex.map((_, k) => e.extras?.[k] || ''), e.userId, e.tag, e.image || '', new Date(e.at).toISOString()]);
+    const web = t.entries.some((e) => e.team || e.captain || e.source);
+    const head = ['#', ...(web ? ['Team', 'Captain'] : []), 'Player ID / UID', 'Country', ...ex, 'Discord ID', 'Discord tag', 'Screenshot URL', 'Registered at', ...(web ? ['Source'] : [])];
+    const rows = t.entries.map((e, i) => [
+        i + 1,
+        ...(web ? [e.team || '', e.captain || ''] : []),
+        e.uid,
+        countryName(e.country, 'en'),
+        ...ex.map((_, k) => e.extras?.[k] || ''),
+        e.userId,
+        e.tag,
+        e.image || '',
+        new Date(e.at).toISOString(),
+        ...(web ? [e.source === 'web' ? 'web' : 'discord'] : []),
+    ]);
     return '\uFEFF' + [head, ...rows].map((r) => r.map(safe).join(',')).join('\r\n');
 }
