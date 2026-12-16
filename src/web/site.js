@@ -91,7 +91,7 @@ function catalogue(client) {
 
 function inviteButton(req, { big = false, label = null } = {}) {
     const text = label || L(req, 'أضف البوت لسيرفرك', 'Add to server');
-    return `<a class="btn btn-primary ${big ? 'btn-lg' : ''}" href="${esc(botInviteUrl())}" rel="noopener">${icon('bolt', 18)}<span>${esc(text)}</span></a>`;
+    return `<a class="btn btn-discord ${big ? 'btn-lg' : ''}" href="${esc(botInviteUrl())}" rel="noopener">${icon('discord', 20)}<span>${esc(text)}</span></a>`;
 }
 
 function dashButton(req, { big = false } = {}) {
