@@ -6,6 +6,7 @@ import express from 'express';
 import { cookieMiddleware, attachSession, registerAuthRoutes } from './auth.js';
 import { i18nMiddleware } from './i18n.js';
 import { registerRoutes, registerDashboardNotFound } from './routes.js';
+import { registerSite } from './site.js';
 import { logger } from '../utils/logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -43,6 +44,8 @@ export function mountDashboard(app, client, { notFound = true } = {}) {
     });
 
     registerAuthRoutes(app, client);
+    // Public site first: it owns '/', '/commands', '/faq', '/privacy' and '/terms'.
+    registerSite(app);
     registerRoutes(app);
     if (notFound) registerDashboardNotFound(app);
 

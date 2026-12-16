@@ -76,8 +76,10 @@ function computeAssetVersion() {
 export const ASSET_V = computeAssetVersion();
 export const assetUrl = (p) => `/static/${p}?v=${ASSET_V}`;
 
-export function layout(req, { title, content, active = '', guild = null, user = null, isAdminUser = false, flush = false }) {
+export function layout(req, { title, content, active = '', guild = null, user = null, isAdminUser = false, flush = false, siteNav = null }) {
     const t = req.t;
+    // Labels the caller supplies itself (the public site keeps its copy in site.js).
+    const F = (ar, en) => (req.locale === 'en' ? en : ar);
     const locale = req.locale;
     const dir = req.dir;
     const other = locale === 'ar' ? 'en' : 'ar';
@@ -130,11 +132,13 @@ export function layout(req, { title, content, active = '', guild = null, user = 
         : '';
 
     const brandLogo = `<img class="brand-mark" src="${assetUrl('logo-avatar.webp')}" alt="raze">`;
-    const pillItems = guild
-        ? [['overview', '', t('nav.overview')], ['tournaments', '/tournaments', t('nav.tournaments')], ['commands', '/commands', t('nav.commands')], ['settings', '/settings', t('nav.settings')]]
-        : user
-          ? [['servers', '/dashboard', t('nav.servers')], ['vip', '/vip-compare', t('nav.vip')]]
-          : [['home', '/', t('nav.home')], ['vip', '/vip-compare', t('nav.vip')]];
+    const pillItems = Array.isArray(siteNav)
+        ? siteNav
+        : guild
+          ? [['overview', '', t('nav.overview')], ['tournaments', '/tournaments', t('nav.tournaments')], ['commands', '/commands', t('nav.commands')], ['settings', '/settings', t('nav.settings')]]
+          : user
+            ? [['servers', '/dashboard', t('nav.servers')], ['vip', '/vip-compare', t('nav.vip')]]
+            : [['home', '/', t('nav.home')], ['vip', '/vip-compare', t('nav.vip')]];
     const pillsHtml = `<nav class="nav-pills" aria-label="${esc(t('nav.menu'))}">${pillItems
         .map(([key, path, label]) => `<a class="nav-pill ${active === key ? 'active' : ''}" href="${guild ? `/dashboard/${gid}${path}` : path}">${esc(label)}</a>`)
         .join('')}</nav>`;
@@ -183,7 +187,8 @@ ${content}
             <h4>${esc(t('footer.explore'))}</h4>
             <ul>
                 <li><a href="/">${esc(t('nav.home'))}</a></li>
-                <li><a href="/dashboard">${esc(t('nav.servers'))}</a></li>
+                <li><a href="/commands">${esc(F('الأوامر', 'Commands'))}</a></li>
+                <li><a href="/faq">${esc(F('الأسئلة الشائعة', 'FAQ'))}</a></li>
                 <li><a href="/vip-compare">${esc(t('nav.vip'))}</a></li>
             </ul>
         </div>
@@ -191,7 +196,8 @@ ${content}
             <h4>${esc(t('footer.support'))}</h4>
             <ul>
                 <li><a href="/dashboard">${esc(t('footer.dashboard'))}</a></li>
-                <li><a href="/vip-compare">${esc(t('footer.help'))}</a></li>
+                <li><a href="/privacy">${esc(F('الخصوصية', 'Privacy'))}</a></li>
+                <li><a href="/terms">${esc(F('الشروط', 'Terms'))}</a></li>
             </ul>
         </div>
     </div>
