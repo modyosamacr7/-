@@ -787,4 +787,5 @@ body.no-scroll { overflow: hidden; }
     }
     .band .btn { align-self: center; }
     .cmd-tools { position: sticky; top: 64px; }
+    .chips { flex-wrap: wrap; overflow: visible; }
 }
