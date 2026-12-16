@@ -18,46 +18,9 @@ import { loadRemoved, saveRemoved, loadCustom, saveCustom, syncCustom, usageOf, 
 import { registerCommands as registerSlashCommands } from '../handlers/loaders/commandLoader.js';
 import { COMMANDS_AR } from '../config/commands/commandLocalizations.js';
 import { requireAuth, requireAdmin, assertGuildAccess, getManageableGuilds, isAdmin, getClientId, isDevBypass } from './auth.js';
+import { botInviteUrl } from './invite.js';
 import { getVipStatus, hasVipAccess, grantVip, revokeVip, FEATURE_MATRIX, GATED_CONFIG_KEYS } from './vip.js';
 import { layout, esc, statCard, badge, notice, formField, textInput, channelSelect, roleSelect, guildIcon, formatUptime, formatDate, icon, hasIcon, eyebrow, sectionHead, tile, pageHead, ASSET_V, assetUrl } from './render.js';
-
-// Permissions the bot's commands actually use (grounded in src/commands):
-// ManageGuild, ManageChannels, ManageRoles, Kick/Ban/ModerateMembers,
-// ManageMessages, ViewAuditLog, ViewChannel, SendMessages, EmbedLinks,
-// AttachFiles, ReadMessageHistory, AddReactions, MentionEveryone,
-// Connect, Speak, MoveMembers, PrioritySpeaker, ChangeNickname (per-guild identity).
-const BOT_PERMISSIONS = [
-    0x20n, // ManageGuild
-    0x10n, // ManageChannels
-    0x10000000n, // ManageRoles
-    0x2n, // KickMembers
-    0x4n, // BanMembers
-    0x10000000000n, // ModerateMembers (timeouts)
-    0x2000n, // ManageMessages (purge)
-    0x80n, // ViewAuditLog (cases)
-    0x400n, // ViewChannel
-    0x800n, // SendMessages
-    0x4000n, // EmbedLinks
-    0x8000n, // AttachFiles
-    0x10000n, // ReadMessageHistory
-    0x40n, // AddReactions
-    0x20000n, // MentionEveryone (giveaways)
-    0x100000n, // Connect (music)
-    0x200000n, // Speak
-    0x100n, // PrioritySpeaker
-    0x1000000n, // MoveMembers
-    0x4000000n, // ChangeNickname (per-guild bot identity)
-].reduce((a, b) => a | b, 0n);
-
-function botInviteUrl(req) {
-    const clientId = getClientId();
-    const params = new URLSearchParams({
-        client_id: String(clientId),
-        permissions: BOT_PERMISSIONS.toString(),
-        scope: 'bot applications.commands',
-    });
-    return `https://discord.com/oauth2/authorize?${params.toString()}`;
-}
 
 async function loadGuildPage(req, res) {
     const { guildId } = req.params;
@@ -78,7 +41,7 @@ async function loadGuildPage(req, res) {
             layout(req, {
                 title: req.t('auth.botMissing'),
                 content: `<div class="card"><h1 class="page-title">${esc(req.t('auth.botMissing'))}</h1>
-                    <a class="btn btn-primary" href="${esc(botInviteUrl(req))}" rel="noopener">${esc(req.t('auth.inviteBot'))}</a></div>`,
+                    <a class="btn btn-primary" href="${esc(botInviteUrl())}" rel="noopener">${esc(req.t('auth.inviteBot'))}</a></div>`,
                 user: req.user,
                 isAdminUser: isAdmin(req.user),
             }),
@@ -110,119 +73,6 @@ async function safeGet(client, key, fallback = null) {
 }
 
 // ---------- pages ----------
-
-function landingPage(req, res) {
-    const t = req.t;
-    const feats = [
-        ['shield', t('landing.featModerationT'), t('landing.featModerationD')],
-        ['ticket', t('landing.featTicketsT'), t('landing.featTicketsD')],
-        ['chart', t('landing.featLevelingT'), t('landing.featLevelingD')],
-        ['coin', t('landing.featEconomyT'), t('landing.featEconomyD')],
-        ['gift', t('landing.featGiveawaysT'), t('landing.featGiveawaysD')],
-        ['music', t('landing.featMusicT'), t('landing.featMusicD')],
-    ];
-    const bot = req.app.locals.botClient;
-    const nGuilds = bot?.guilds?.cache?.size ?? 0;
-    const nMembers = bot?.guilds?.cache ? [...bot.guilds.cache.values()].reduce((n, g) => n + (g.memberCount || 0), 0) : 0;
-    const nCmds = bot?.commands?.size || 99;
-    const stat = (v, l) => `<div class="landing-stat"><div class="landing-stat-v">${esc(v)}</div><div class="landing-stat-l">${esc(l)}</div></div>`;
-    const steps = [
-        ['1', t('landing.step1T'), t('landing.step1D')],
-        ['2', t('landing.step2T'), t('landing.step2D')],
-        ['3', t('landing.step3T'), t('landing.step3D')],
-    ];
-    const ctaHref = req.user ? '/dashboard' : '/login';
-    const tourHref = req.user ? '/dashboard' : '/login';
-    const faq = [
-        [t('landing.faq1Q'), t('landing.faq1A')],
-        [t('landing.faq2Q'), t('landing.faq2A')],
-        [t('landing.faq3Q'), t('landing.faq3A')],
-    ];
-    const content = `
-    <section class="hero">
-        <div class="hero-inner hero-xl">
-            ${eyebrow(t('landing.heroEyebrow'))}
-            <h1 class="hero-title">${esc(t('landing.heroTitle'))}</h1>
-            <p class="hero-sub">${esc(t('landing.heroSubtitle'))}</p>
-            <div class="hero-actions">
-                <a class="btn btn-primary btn-lg" href="${ctaHref}">${icon('bolt', 18)}<span>${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</span></a>
-                <a class="btn btn-lg" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}${icon('chev', 16)}</a>
-            </div>
-        </div>
-    </section>
-    <section class="section" style="border-top:none;padding-top:34px">
-        <div class="section-inner">
-            <div class="landing-stats">
-                ${stat(nGuilds, t('landing.statServers'))}${stat(nMembers.toLocaleString('en'), t('landing.statMembers'))}${stat(nCmds + '+', t('landing.statCommands'))}${stat(formatUptime(process.uptime()), t('landing.statUptime'))}
-            </div>
-        </div>
-    </section>
-    <section class="section">
-        <div class="section-inner">
-            ${sectionHead(t('landing.heroEyebrow'), t('landing.stepsTitle'), t('landing.stepsSub'))}
-            <div class="grid grid-3">
-                ${steps.map(([n, title, body]) => `<div class="card step-card"><div class="step-num">${n}</div><h3>${esc(title)}</h3><p>${esc(body)}</p></div>`).join('')}
-            </div>
-        </div>
-    </section>
-    <section class="section">
-        <div class="section-inner">
-            ${sectionHead(t('landing.featuresEyebrow'), t('landing.featuresTitle'), t('landing.featuresSub'))}
-            <div class="grid grid-3">
-                ${feats.map(([iconName, title, body]) => `<div class="card feat-card">${tile(iconName)}<h3>${esc(title)}</h3><p>${esc(body)}</p></div>`).join('')}
-            </div>
-        </div>
-    </section>
-    <section class="section">
-        <div class="section-inner">
-            ${sectionHead(t('landing.tournEyebrow'), t('landing.tournTitle'), t('landing.tournSub'))}
-            <div class="grid grid-2">
-                <div class="card feat-card">
-                    ${tile('cup')}
-                    ${eyebrow(t('landing.tournCardEyebrow'))}
-                    <h3>${esc(t('landing.tournCardT'))}</h3>
-                    <p>${esc(t('landing.tournCardD'))}</p>
-                    <a class="link-arrow" href="${tourHref}">${esc(t('landing.tournCardCta'))}</a>
-                </div>
-                <div class="card feat-card">
-                    ${tile('ticket', true)}
-                    ${eyebrow(t('landing.commCardEyebrow'))}
-                    <h3>${esc(t('landing.commCardT'))}</h3>
-                    <p>${esc(t('landing.commCardD'))}</p>
-                    <a class="link-arrow" href="${esc(botInviteUrl(req))}" rel="noopener">${esc(t('landing.commCardCta'))}</a>
-                </div>
-            </div>
-        </div>
-    </section>
-    <section class="section">
-        <div class="section-inner">
-            <div class="cta-bottom">
-                ${eyebrow(t('landing.vipTeaserT'))}
-                <h2>${esc(t('landing.vipTeaserT'))}</h2>
-                <p>${esc(t('landing.vipTeaserD'))}</p>
-                <a class="btn btn-primary" href="/vip-compare">${esc(t('landing.vipTeaserCta'))}</a>
-            </div>
-        </div>
-    </section>
-    <section class="section">
-        <div class="section-inner">
-            ${sectionHead(t('landing.faqEyebrow'), t('landing.faqTitle'))}
-            <div class="grid" style="gap:10px">
-                ${faq.map(([q, a]) => `<details class="card" style="padding:16px 18px"><summary style="cursor:pointer;font-weight:800">${esc(q)}</summary><p class="page-sub" style="margin:10px 0 0">${esc(a)}</p></details>`).join('')}
-            </div>
-        </div>
-    </section>
-    <section class="section">
-        <div class="section-inner">
-            <div class="cta-bottom">
-                <h2>${esc(t('landing.ctaBottomT'))}</h2>
-                <p>${esc(t('landing.ctaBottomD'))}</p>
-                <a class="btn btn-primary btn-lg" href="${ctaHref}">${esc(req.user ? t('landing.ctaServers') : t('landing.ctaLogin'))}</a>
-            </div>
-        </div>
-    </section>`;
-    res.send(layout(req, { title: t('meta.tagline'), content, user: req.user, isAdminUser: isAdmin(req.user), flush: true }));
-}
 
 function vipComparePage(req, res) {
     const t = req.t;
@@ -260,7 +110,7 @@ async function serversPage(req, res) {
             ${
                 g.botPresent
                     ? `<a class="btn btn-primary btn-sm" href="/dashboard/${g.id}">${esc(t('servers.manage'))}</a>`
-                    : `<a class="btn btn-sm" href="${esc(botInviteUrl(req))}" rel="noopener">${esc(t('auth.inviteBot'))}</a>`
+                    : `<a class="btn btn-sm" href="${esc(botInviteUrl())}" rel="noopener">${esc(t('auth.inviteBot'))}</a>`
             }
         </div>`,
         )
@@ -2778,7 +2628,6 @@ async function entryDelete(req, res) {
 }
 
 export function registerRoutes(app) {
-    app.get('/', landingPage);
     app.get('/vip-compare', vipComparePage);
 
     app.get('/dashboard', requireAuth, serversPage);
